@@ -11,6 +11,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "download_dir": "downloads",
     "default_mode": "video",
     "default_quality": "best",
+    "default_video_codec": "h264",
+    "default_audio_codec": "aac",
     "default_video_format": "mp4",
     "default_audio_format": "m4a",
     "save_subtitle": True,

@@ -68,7 +68,20 @@ class DownloadWorker(QObject):
             self.task_updated.emit(task.index, {"status": STATUS_DOWNLOADING, "progress": "0%"})
             self.log.emit(f"开始下载：{task.title or task.url}")
 
-            result = download_url(task.url, task.mode, self.download_dir, self.settings, self._progress_hook(task), self.cookie_options)
+            task_settings = dict(self.settings)
+            task_settings["default_quality"] = task.quality
+            task_settings["default_video_format"] = task.video_format
+            task_settings["default_video_codec"] = task.video_codec
+            task_settings["default_audio_format"] = task.audio_format
+            task_settings["default_audio_codec"] = task.audio_codec
+            result = download_url(
+                task.url,
+                task.mode,
+                self.download_dir,
+                task_settings,
+                self._progress_hook(task),
+                self.cookie_options,
+            )
             self._finish_task(task, result)
 
         self.finished.emit()

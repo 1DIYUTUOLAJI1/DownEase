@@ -22,6 +22,10 @@ class DownloadTask:
     url: str
     mode: str
     quality: str
+    video_format: str
+    video_codec: str
+    audio_format: str
+    audio_codec: str
     index: int
     platform: str = field(init=False)
     title: str = ""

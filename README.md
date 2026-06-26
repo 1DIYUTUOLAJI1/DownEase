@@ -9,6 +9,8 @@ DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp �
 - 支持解析和下载公开视频链接。
 - 支持 YouTube、Bilibili、抖音、TikTok 的基础平台识别。
 - 支持下载视频、仅下载音频、仅保存字幕、仅保存简介。
+- 支持自定义清晰度、视频格式、视频编码、音频格式和音频编码，默认优先使用 Windows 兼容的 MP4 + H.264 + M4A + AAC。
+- 图形化界面解析成功后，会自动检测当前视频可用的清晰度、视频格式、视频编码、音频格式和音频编码，并刷新对应下拉框。
 - 支持把配置保存到 `config/settings.json`。
 - 支持把本地下载历史保存到 `config/history.json`。
 - 支持通过 `--cookies` 或 `--cookies-from-browser` 使用授权登录态。
@@ -68,11 +70,19 @@ FFmpeg 二进制文件体积较大，不会提交到 GitHub 仓库。
 .\.venv\Scripts\python.exe main.py --cookies-from-browser firefox --mode video "https://www.bilibili.com/video/BVxxxx/"
 ```
 
+Edge、Chrome、Brave、Vivaldi、Opera 等浏览器也可以在图形界面的“登录态”下拉框中选择。百度浏览器等国产 Chrome 内核浏览器可以尝试选择 `Chromium / 国产Chrome内核`，并在 Profile 栏填写对应的用户数据目录；如果读取失败，建议导出 `cookies.txt`。
+
 使用导出的 Netscape 格式 `cookies.txt`：
 
 ```powershell
 .\.venv\Scripts\python.exe main.py --cookies ".\cookies.txt" --mode video "https://www.bilibili.com/video/BVxxxx/"
 ```
+
+抖音 `https://www.douyin.com/jingxuan?modal_id=...` 这类链接会自动转换为视频页。抖音如提示需要 fresh cookies，请先在浏览器打开抖音并确认可正常观看，再选择对应浏览器登录态或重新导出最新 `cookies.txt`。
+
+## 待办清单
+
+- 增加 Cookie 自动/半自动提取能力：记住登录态配置，提供 Cookie 测试、刷新和浏览器 Cookie 辅助读取流程，减少重复导入 `cookies.txt`。
 
 ## 当前边界
 

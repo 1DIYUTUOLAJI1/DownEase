@@ -18,7 +18,7 @@ from app.utils.yt_dlp_utils import build_cookie_options
 APP_NAME = "DownEase"
 APP_VERSION = "0.2.0"
 SUPPORTED_MODES = ("video", "audio", "subtitle", "description")
-SUPPORTED_COOKIE_BROWSERS = ("edge", "chrome", "firefox", "brave", "vivaldi", "opera")
+SUPPORTED_COOKIE_BROWSERS = ("edge", "chrome", "firefox", "brave", "vivaldi", "opera", "chromium", "whale", "safari")
 
 
 def configure_console() -> None:
@@ -56,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=SUPPORTED_COOKIE_BROWSERS,
         default=None,
         metavar="BROWSER",
-        help="从浏览器读取 Cookie，支持：edge、chrome、firefox、brave、vivaldi、opera。",
+        help="从浏览器读取 Cookie，支持：edge、chrome、firefox、brave、vivaldi、opera、chromium、whale、safari。",
     )
     parser.add_argument(
         "--browser-profile",

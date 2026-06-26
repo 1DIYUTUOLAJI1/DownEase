@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import parse_qs, urlparse
 
 
 def normalize_urls(raw_items: list[str]) -> list[str]:
@@ -13,13 +14,35 @@ def normalize_urls(raw_items: list[str]) -> list[str]:
         urls = re.findall(r"https?://[^\s\"'<>]+", text)
         candidates = urls or [text]
         for candidate in candidates:
-            url = candidate.rstrip("，。,.、；;）)]}")
+            url = canonicalize_url(candidate.rstrip("，。,.、；;）)]}!！?？"))
             if not url or url in seen:
                 continue
             seen.add(url)
             result.append(url)
 
     return result
+
+
+def canonicalize_url(url: str) -> str:
+    """把部分平台的分享页/活动页链接转换成 yt-dlp 更容易识别的视频页。"""
+    value = url.strip()
+    if not value:
+        return ""
+
+    parsed = urlparse(value)
+    host = parsed.netloc.lower()
+    if "douyin.com" in host:
+        query = parse_qs(parsed.query)
+        modal_id = _first_query_value(query, "modal_id")
+        if modal_id and modal_id.isdigit():
+            return f"https://www.douyin.com/video/{modal_id}"
+
+    return value
+
+
+def _first_query_value(query: dict[str, list[str]], key: str) -> str:
+    values = query.get(key) or []
+    return values[0].strip() if values else ""
 
 
 def humanize_error(message: str) -> str:
@@ -34,6 +57,8 @@ def humanize_error(message: str) -> str:
         return "平台拒绝了本次请求：B 站这类错误通常需要登录 Cookie，或当前 Cookie/IP 被风控限制。"
     if "http error 403" in lower or "403: forbidden" in lower:
         return "平台拒绝了视频数据请求：YouTube 公开视频请先尝试不使用 Cookie；若仍失败，可能需要更新 yt-dlp、降低清晰度，或等待 yt-dlp 适配 YouTube 的风控/PO Token 变化。"
+    if "fresh cookies" in lower:
+        return "抖音要求新鲜 Cookie：请在浏览器里打开一次抖音并确认能正常观看，再在登录态里选择对应浏览器；如果浏览器 Cookie 读取失败，请重新导出最新 cookies.txt。"
     if "unsupported url" in lower or "not a valid url" in lower:
         return "链接无法识别：请检查链接是否来自支持的平台。"
     if "private video" in lower or "login" in lower or "sign in" in lower:

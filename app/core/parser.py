@@ -4,8 +4,9 @@ from typing import Any
 
 from yt_dlp import YoutubeDL
 
+from app.core.format_analyzer import analyze_format_options
 from app.core.platform_detect import detect_platform
-from app.utils.text_utils import humanize_error
+from app.utils.text_utils import canonicalize_url, humanize_error
 from app.utils.yt_dlp_utils import QuietYtdlpLogger
 
 
@@ -15,6 +16,7 @@ class ParseError(RuntimeError):
 
 def parse_video_info(url: str, cookie_options: dict[str, Any] | None = None) -> dict[str, Any]:
     """调用 yt-dlp 获取视频基础信息。"""
+    normalized_url = canonicalize_url(url)
     options = {
         "quiet": True,
         "no_warnings": True,
@@ -28,7 +30,7 @@ def parse_video_info(url: str, cookie_options: dict[str, Any] | None = None) -> 
 
     try:
         with YoutubeDL(options) as ydl:
-            info = ydl.extract_info(url, download=False)
+            info = ydl.extract_info(normalized_url, download=False)
     except Exception as error:
         raise ParseError(humanize_error(str(error))) from error
 
@@ -40,14 +42,15 @@ def parse_video_info(url: str, cookie_options: dict[str, Any] | None = None) -> 
     formats = info.get("formats") or []
 
     return {
-        "url": url,
+        "url": normalized_url,
         "title": info.get("title") or "",
         "author": info.get("uploader") or info.get("channel") or "",
         "duration": info.get("duration"),
-        "platform": detect_platform(url),
+        "platform": detect_platform(normalized_url),
         "extractor": info.get("extractor_key") or info.get("extractor") or "",
         "has_subtitle": bool(subtitles),
         "has_description": bool(description.strip()),
         "format_count": len(formats),
+        "format_options": analyze_format_options(formats),
         "id": info.get("id") or "",
     }

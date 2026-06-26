@@ -5,12 +5,11 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QThread, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -23,11 +22,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.format_analyzer import default_format_options
 from app.core.task_queue import DownloadTask
 from app.data.settings_manager import load_settings, save_settings
 from app.ui.log_panel import LogPanel
 from app.ui.task_table import TaskTable
-from app.utils.path_utils import ffmpeg_executable, resolve_download_dir
+from app.utils.path_utils import app_icon_file, ffmpeg_executable, resolve_download_dir
 from app.utils.text_utils import normalize_urls
 from app.utils.yt_dlp_utils import build_cookie_options
 from app.workers.download_worker import DownloadWorker
@@ -45,8 +45,13 @@ class MainWindow(QMainWindow):
         self.download_thread: QThread | None = None
         self.parse_worker: ParseWorker | None = None
         self.download_worker: DownloadWorker | None = None
+        self._format_options_applied = False
         self.setWindowTitle("DownEase V1")
+        icon_path = app_icon_file()
+        if icon_path.is_file():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(1120, 780)
+        self.format_options = default_format_options()
 
         self.link_input = QTextEdit()
         self.link_input.setPlaceholderText("每行一个视频链接，也可以粘贴包含链接的整行文本")
@@ -59,10 +64,19 @@ class MainWindow(QMainWindow):
         self.mode_combo.addItem("仅简介", "description")
 
         self.quality_combo = QComboBox()
-        self.quality_combo.addItem("最高", "best")
-        self.quality_combo.addItem("1080p", "1080p")
-        self.quality_combo.addItem("720p", "720p")
-        self.quality_combo.addItem("480p", "480p")
+        self._set_combo_options(self.quality_combo, self.format_options["qualities"], "best")
+
+        self.video_format_combo = QComboBox()
+        self._set_combo_options(self.video_format_combo, self.format_options["video_formats"], "mp4")
+
+        self.video_codec_combo = QComboBox()
+        self._set_combo_options(self.video_codec_combo, self.format_options["video_codecs"], "h264")
+
+        self.audio_format_combo = QComboBox()
+        self._set_combo_options(self.audio_format_combo, self.format_options["audio_formats"], "m4a")
+
+        self.audio_codec_combo = QComboBox()
+        self._set_combo_options(self.audio_codec_combo, self.format_options["audio_codecs"], "aac")
 
         self.subtitle_check = QCheckBox("保存字幕")
         self.description_check = QCheckBox("保存简介")
@@ -75,13 +89,21 @@ class MainWindow(QMainWindow):
 
         self.cookie_mode_combo = QComboBox()
         self.cookie_mode_combo.addItem("不使用", "none")
-        self.cookie_mode_combo.addItem("Firefox", "firefox")
+        self.cookie_mode_combo.addItem("Microsoft Edge", "edge")
         self.cookie_mode_combo.addItem("Chrome", "chrome")
+        self.cookie_mode_combo.addItem("Firefox", "firefox")
+        self.cookie_mode_combo.addItem("Brave", "brave")
+        self.cookie_mode_combo.addItem("Vivaldi", "vivaldi")
+        self.cookie_mode_combo.addItem("Opera", "opera")
+        self.cookie_mode_combo.addItem("Chromium / 国产Chrome内核", "chromium")
+        self.cookie_mode_combo.addItem("Whale", "whale")
+        self.cookie_mode_combo.addItem("Safari", "safari")
         self.cookie_mode_combo.addItem("cookies.txt", "file")
+        self.cookie_mode_combo.currentIndexChanged.connect(self.update_cookie_hint)
         self.cookie_file_edit = QLineEdit()
         self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
         self.cookie_profile_edit = QLineEdit()
-        self.cookie_profile_edit.setPlaceholderText("浏览器 Profile，可留空")
+        self.cookie_profile_edit.setPlaceholderText("Profile，可留空；国产浏览器可填用户数据目录")
         self.select_cookie_button = QPushButton("选择 Cookie 文件")
         self.select_cookie_button.clicked.connect(self.select_cookie_file)
 
@@ -100,6 +122,7 @@ class MainWindow(QMainWindow):
         self._build_layout()
         self._apply_style()
         self._load_default_mode()
+        self.update_cookie_hint()
         self._log_startup()
 
     def _build_layout(self) -> None:
@@ -114,21 +137,51 @@ class MainWindow(QMainWindow):
         input_layout.addWidget(self.parse_button)
 
         options_group = QGroupBox("下载选项")
-        options_layout = QGridLayout(options_group)
-        options_layout.addWidget(QLabel("下载类型"), 0, 0)
-        options_layout.addWidget(self.mode_combo, 0, 1)
-        options_layout.addWidget(QLabel("清晰度"), 0, 2)
-        options_layout.addWidget(self.quality_combo, 0, 3)
-        options_layout.addWidget(self.subtitle_check, 0, 4)
-        options_layout.addWidget(self.description_check, 0, 5)
-        options_layout.addWidget(QLabel("保存路径"), 1, 0)
-        options_layout.addWidget(self.download_dir_edit, 1, 1, 1, 4)
-        options_layout.addWidget(self.select_dir_button, 1, 5)
-        options_layout.addWidget(QLabel("登录态"), 2, 0)
-        options_layout.addWidget(self.cookie_mode_combo, 2, 1)
-        options_layout.addWidget(self.cookie_profile_edit, 2, 2, 1, 2)
-        options_layout.addWidget(self.cookie_file_edit, 2, 4)
-        options_layout.addWidget(self.select_cookie_button, 2, 5)
+        options_layout = QVBoxLayout(options_group)
+        options_layout.setSpacing(8)
+
+        def option_label(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setFixedWidth(58)
+            return label
+
+        format_row = QHBoxLayout()
+        format_row.setSpacing(6)
+        format_row.addWidget(option_label("下载类型"))
+        format_row.addWidget(self.mode_combo)
+        format_row.addWidget(option_label("清晰度"))
+        format_row.addWidget(self.quality_combo)
+        format_row.addWidget(option_label("视频格式"))
+        format_row.addWidget(self.video_format_combo)
+        format_row.addWidget(option_label("视频编码"))
+        format_row.addWidget(self.video_codec_combo)
+        format_row.addWidget(option_label("音频格式"))
+        format_row.addWidget(self.audio_format_combo)
+        format_row.addWidget(option_label("音频编码"))
+        format_row.addWidget(self.audio_codec_combo)
+        format_row.addStretch(1)
+
+        path_row = QHBoxLayout()
+        path_row.setSpacing(8)
+        path_row.addWidget(option_label("保存路径"))
+        path_row.addWidget(self.download_dir_edit)
+        path_row.addWidget(self.select_dir_button)
+        path_row.addWidget(self.subtitle_check)
+        path_row.addWidget(self.description_check)
+        path_row.addStretch(1)
+
+        cookie_row = QHBoxLayout()
+        cookie_row.setSpacing(8)
+        cookie_row.addWidget(option_label("登录态"))
+        cookie_row.addWidget(self.cookie_mode_combo)
+        cookie_row.addWidget(self.cookie_profile_edit)
+        cookie_row.addWidget(self.cookie_file_edit)
+        cookie_row.addWidget(self.select_cookie_button)
+        cookie_row.addStretch(1)
+
+        options_layout.addLayout(format_row)
+        options_layout.addLayout(path_row)
+        options_layout.addLayout(cookie_row)
 
         actions = QHBoxLayout()
         actions.addWidget(self.download_button)
@@ -144,6 +197,19 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
 
     def _apply_style(self) -> None:
+        self.mode_combo.setFixedWidth(86)
+        self.quality_combo.setFixedWidth(86)
+        self.video_format_combo.setFixedWidth(86)
+        self.video_codec_combo.setFixedWidth(150)
+        self.audio_format_combo.setFixedWidth(86)
+        self.audio_codec_combo.setFixedWidth(112)
+        self.download_dir_edit.setFixedWidth(360)
+        self.cookie_mode_combo.setFixedWidth(180)
+        self.cookie_profile_edit.setFixedWidth(250)
+        self.cookie_file_edit.setFixedWidth(340)
+        self.select_dir_button.setFixedWidth(130)
+        self.select_cookie_button.setFixedWidth(145)
+
         self.setStyleSheet(
             """
             QMainWindow, QWidget { font-size: 13px; }
@@ -165,6 +231,86 @@ class MainWindow(QMainWindow):
         if quality_index >= 0:
             self.quality_combo.setCurrentIndex(quality_index)
 
+        default_video_format = str(self.settings.get("default_video_format", "mp4"))
+        video_format_index = self.video_format_combo.findData(default_video_format)
+        if video_format_index >= 0:
+            self.video_format_combo.setCurrentIndex(video_format_index)
+
+        default_video_codec = str(self.settings.get("default_video_codec", "auto"))
+        video_codec_index = self.video_codec_combo.findData(default_video_codec)
+        if video_codec_index >= 0:
+            self.video_codec_combo.setCurrentIndex(video_codec_index)
+
+        default_audio_format = str(self.settings.get("default_audio_format", "m4a"))
+        audio_format_index = self.audio_format_combo.findData(default_audio_format)
+        if audio_format_index >= 0:
+            self.audio_format_combo.setCurrentIndex(audio_format_index)
+
+        default_audio_codec = str(self.settings.get("default_audio_codec", "auto"))
+        audio_codec_index = self.audio_codec_combo.findData(default_audio_codec)
+        if audio_codec_index >= 0:
+            self.audio_codec_combo.setCurrentIndex(audio_codec_index)
+
+    def _set_combo_options(self, combo: QComboBox, options: list[dict[str, str]], selected: str) -> None:
+        combo.blockSignals(True)
+        combo.clear()
+        seen: set[str] = set()
+        for option in options:
+            value = str(option.get("value") or "").strip()
+            if not value or value in seen:
+                continue
+            combo.addItem(str(option.get("label") or value), value)
+            seen.add(value)
+        if combo.count() == 0:
+            combo.addItem("自动", "auto")
+        index = combo.findData(selected)
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        combo.blockSignals(False)
+
+    def _apply_detected_format_options(self, info: dict[str, Any]) -> None:
+        format_options = info.get("format_options")
+        if not isinstance(format_options, dict):
+            return
+
+        recommended = format_options.get("recommended") if isinstance(format_options.get("recommended"), dict) else {}
+        self._set_combo_options(
+            self.quality_combo,
+            list(format_options.get("qualities") or self.format_options["qualities"]),
+            str(recommended.get("quality") or self.quality_combo.currentData() or "best"),
+        )
+        self._set_combo_options(
+            self.video_format_combo,
+            list(format_options.get("video_formats") or self.format_options["video_formats"]),
+            str(recommended.get("video_format") or self.video_format_combo.currentData() or "mp4"),
+        )
+        self._set_combo_options(
+            self.video_codec_combo,
+            list(format_options.get("video_codecs") or self.format_options["video_codecs"]),
+            str(recommended.get("video_codec") or self.video_codec_combo.currentData() or "h264"),
+        )
+        self._set_combo_options(
+            self.audio_format_combo,
+            list(format_options.get("audio_formats") or self.format_options["audio_formats"]),
+            str(recommended.get("audio_format") or self.audio_format_combo.currentData() or "m4a"),
+        )
+        self._set_combo_options(
+            self.audio_codec_combo,
+            list(format_options.get("audio_codecs") or self.format_options["audio_codecs"]),
+            str(recommended.get("audio_codec") or self.audio_codec_combo.currentData() or "aac"),
+        )
+        self._format_options_applied = True
+        self._sync_tasks_to_current_format_options()
+        self.log_panel.append_log("已根据解析结果更新清晰度、视频格式、视频编码、音频格式和音频编码。")
+
+    def _sync_tasks_to_current_format_options(self) -> None:
+        for task in self.tasks:
+            task.quality = str(self.quality_combo.currentData())
+            task.video_format = str(self.video_format_combo.currentData())
+            task.video_codec = str(self.video_codec_combo.currentData())
+            task.audio_format = str(self.audio_format_combo.currentData())
+            task.audio_codec = str(self.audio_codec_combo.currentData())
+            self.task_table.update_task(task)
+
     def _log_startup(self) -> None:
         self.log_panel.append_log("DownEase V1 已启动")
         if not ffmpeg_executable().exists():
@@ -180,6 +326,21 @@ class MainWindow(QMainWindow):
         if path:
             self.cookie_mode_combo.setCurrentIndex(self.cookie_mode_combo.findData("file"))
             self.cookie_file_edit.setText(path)
+
+    def update_cookie_hint(self) -> None:
+        mode = str(self.cookie_mode_combo.currentData())
+        if mode == "file":
+            self.cookie_profile_edit.setPlaceholderText("选择 cookies.txt 时此处不用填")
+            self.cookie_file_edit.setPlaceholderText("cookies.txt 路径")
+        elif mode == "chromium":
+            self.cookie_profile_edit.setPlaceholderText("可填国产浏览器 User Data 或 Profile 路径")
+            self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
+        elif mode == "none":
+            self.cookie_profile_edit.setPlaceholderText("未使用登录态")
+            self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
+        else:
+            self.cookie_profile_edit.setPlaceholderText("浏览器 Profile，可留空")
+            self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
 
     def clear_tasks(self) -> None:
         if self._is_busy():
@@ -206,7 +367,24 @@ class MainWindow(QMainWindow):
 
         mode = str(self.mode_combo.currentData())
         quality = str(self.quality_combo.currentData())
-        self.tasks = [DownloadTask(url=url, mode=mode, quality=quality, index=index) for index, url in enumerate(urls)]
+        video_format = str(self.video_format_combo.currentData())
+        video_codec = str(self.video_codec_combo.currentData())
+        audio_format = str(self.audio_format_combo.currentData())
+        audio_codec = str(self.audio_codec_combo.currentData())
+        self._format_options_applied = False
+        self.tasks = [
+            DownloadTask(
+                url=url,
+                mode=mode,
+                quality=quality,
+                video_format=video_format,
+                video_codec=video_codec,
+                audio_format=audio_format,
+                audio_codec=audio_codec,
+                index=index,
+            )
+            for index, url in enumerate(urls)
+        ]
         self.task_table.set_tasks(self.tasks)
 
         try:
@@ -263,6 +441,10 @@ class MainWindow(QMainWindow):
         settings["download_dir"] = str(self._download_dir())
         settings["default_mode"] = str(self.mode_combo.currentData())
         settings["default_quality"] = str(self.quality_combo.currentData())
+        settings["default_video_format"] = str(self.video_format_combo.currentData())
+        settings["default_video_codec"] = str(self.video_codec_combo.currentData())
+        settings["default_audio_format"] = str(self.audio_format_combo.currentData())
+        settings["default_audio_codec"] = str(self.audio_codec_combo.currentData())
         settings["save_subtitle"] = self.subtitle_check.isChecked()
         settings["save_description"] = self.description_check.isChecked()
         save_settings(settings)
@@ -270,6 +452,10 @@ class MainWindow(QMainWindow):
         for task in ready:
             task.mode = str(self.mode_combo.currentData())
             task.quality = str(self.quality_combo.currentData())
+            task.video_format = str(self.video_format_combo.currentData())
+            task.video_codec = str(self.video_codec_combo.currentData())
+            task.audio_format = str(self.audio_format_combo.currentData())
+            task.audio_codec = str(self.audio_codec_combo.currentData())
             self.task_table.update_task(task)
 
         self.parse_button.setEnabled(False)
@@ -306,6 +492,8 @@ class MainWindow(QMainWindow):
                 setattr(task, key, value)
         if "error" in values and values["error"]:
             task.error = str(values["error"])
+        if values.get("info") and not self._format_options_applied:
+            self._apply_detected_format_options(task.info or {})
         self.task_table.update_task(task)
 
     def _download_dir(self) -> Path:

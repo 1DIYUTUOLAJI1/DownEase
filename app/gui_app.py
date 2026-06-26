@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import sys
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from app.data.settings_manager import initialize_environment
 from app.ui.main_window import MainWindow
+from app.utils.path_utils import app_icon_file
 
 
 def main() -> int:
@@ -13,6 +15,9 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("DownEase")
     app.setApplicationVersion("0.2.0")
+    icon_path = app_icon_file()
+    if icon_path.is_file():
+        app.setWindowIcon(QIcon(str(icon_path)))
     window = MainWindow()
     window.show()
     return app.exec()

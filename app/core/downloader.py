@@ -8,7 +8,7 @@ from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
 from app.utils.path_utils import ffmpeg_executable, ffmpeg_location
-from app.utils.text_utils import humanize_error
+from app.utils.text_utils import canonicalize_url, humanize_error
 from app.utils.yt_dlp_utils import QuietYtdlpLogger
 
 ProgressCallback = Callable[[dict[str, Any]], None]
@@ -57,6 +57,7 @@ def download_url(
     cookie_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """按指定模式下载或保存辅助文件。"""
+    normalized_url = canonicalize_url(url)
     download_dir.mkdir(parents=True, exist_ok=True)
     saved_files: list[str] = []
     started_at = time.time()
@@ -70,10 +71,14 @@ def download_url(
     save_subtitle = bool(settings.get("save_subtitle", True))
     save_description = bool(settings.get("save_description", True))
     quality = str(settings.get("default_quality", "best"))
+    video_format = str(settings.get("default_video_format", "mp4"))
+    video_codec = str(settings.get("default_video_codec", "auto"))
+    audio_format = str(settings.get("default_audio_format", "m4a"))
+    audio_codec = str(settings.get("default_audio_codec", "auto"))
 
     if mode == "video":
         return _download_video(
-            url,
+            normalized_url,
             download_dir,
             save_subtitle,
             save_description,
@@ -81,23 +86,29 @@ def download_url(
             saved_files,
             cookie_options,
             quality,
+            video_format,
+            video_codec,
+            audio_format,
+            audio_codec,
             started_at,
         )
     if mode == "audio":
         return _download_audio(
-            url,
+            normalized_url,
             download_dir,
             save_subtitle,
             save_description,
             collect_progress,
             saved_files,
             cookie_options,
+            audio_format,
+            audio_codec,
             started_at,
         )
     if mode == "subtitle":
-        return _save_subtitles(url, download_dir, collect_progress, saved_files, cookie_options, started_at)
+        return _save_subtitles(normalized_url, download_dir, collect_progress, saved_files, cookie_options, started_at)
     if mode == "description":
-        return _save_description(url, download_dir, collect_progress, saved_files, cookie_options, started_at)
+        return _save_description(normalized_url, download_dir, collect_progress, saved_files, cookie_options, started_at)
 
     raise ValueError(f"Unsupported mode: {mode}")
 
@@ -276,29 +287,31 @@ def _download_video(
     saved_files: list[str],
     cookie_options: dict[str, Any] | None,
     quality: str,
+    video_format: str,
+    video_codec: str,
+    audio_format: str,
+    audio_codec: str,
     started_at: float,
 ) -> dict[str, str]:
     has_ffmpeg = ffmpeg_executable().exists()
     base_options = build_base_options(download_dir, save_subtitle, save_description, progress_hook, cookie_options)
 
     primary = dict(base_options)
-    video_format = _video_format_for_quality(quality, has_ffmpeg)
+    format_selector = _video_format_for_quality(quality, has_ffmpeg, video_format, video_codec, audio_format, audio_codec)
     if has_ffmpeg:
-        primary.update(
-            {
-                "format": video_format,
-                "merge_output_format": "mp4",
-            }
-        )
+        primary.update({"format": format_selector})
+        merge_format = _merge_output_format(video_format, video_codec, audio_format, audio_codec)
+        if merge_format:
+            primary["merge_output_format"] = merge_format
     else:
-        primary.update({"format": video_format})
+        primary.update({"format": format_selector})
 
     try:
         info = _run_ydl(url, primary)
         result = _result(
             "success",
             _best_save_path(saved_files, info, download_dir, {"mp4", "mkv", "webm", "flv"}, started_at),
-            quality,
+            _quality_label(quality, video_format, video_codec, audio_format, audio_codec),
         )
         return _ensure_output_or_failed(result, saved_files, info, download_dir, started_at, {"mp4", "mkv", "webm", "flv"})
     except DownloadError as first_error:
@@ -316,17 +329,112 @@ def _download_video(
             message = humanize_error(str(fallback_error or first_error))
             return _result("failed", str(download_dir), "best", message)
     except Exception as error:
-        return _result("failed", str(download_dir), quality, humanize_error(str(error)))
+        return _result(
+            "failed",
+            str(download_dir),
+            _quality_label(quality, video_format, video_codec, audio_format, audio_codec),
+            humanize_error(str(error)),
+        )
 
 
-def _video_format_for_quality(quality: str, has_ffmpeg: bool) -> str:
-    if quality == "1080p":
-        return "bv*[height<=1080]+ba/b[height<=1080]/best[height<=1080]/best" if has_ffmpeg else "best[height<=1080]/best"
-    if quality == "720p":
-        return "bv*[height<=720]+ba/b[height<=720]/best[height<=720]/best" if has_ffmpeg else "best[height<=720]/best"
-    if quality == "480p":
-        return "bv*[height<=480]+ba/b[height<=480]/best[height<=480]/best" if has_ffmpeg else "best[height<=480]/best"
+def _video_format_for_quality(
+    quality: str,
+    has_ffmpeg: bool,
+    video_format: str = "auto",
+    video_codec: str = "auto",
+    audio_format: str = "auto",
+    audio_codec: str = "auto",
+) -> str:
+    video_filters = _video_codec_filters(video_codec)
+    video_ext_filter = _video_ext_filter(video_format)
+    audio_ext_filter = _audio_ext_filter(audio_format)
+    audio_codec_filter = _audio_codec_filter(audio_codec)
+    height_filter = _height_filter(quality)
+
+    if has_ffmpeg:
+        video_candidates = [f"bv*{height_filter}{video_ext_filter}{item}" for item in video_filters]
+        single_candidates = [f"b{height_filter}{video_ext_filter}{item}{audio_codec_filter}" for item in video_filters]
+        audio = f"ba{audio_ext_filter}{audio_codec_filter}"
+        joined_video = "/".join(video_candidates)
+        joined_single = "/".join(single_candidates)
+        return f"({joined_video})+{audio}/{joined_single}/{_legacy_video_format_for_quality(quality, True)}"
+
+    single_candidates = [f"best{height_filter}{video_ext_filter}{item}{audio_codec_filter}" for item in video_filters]
+    return f"{'/'.join(single_candidates)}/{_legacy_video_format_for_quality(quality, False)}"
+
+
+def _legacy_video_format_for_quality(quality: str, has_ffmpeg: bool) -> str:
+    height_filter = _height_filter(quality)
+    if height_filter:
+        return f"bv*{height_filter}+ba/b{height_filter}/best{height_filter}/best" if has_ffmpeg else f"best{height_filter}/best"
     return "bv*+ba/b" if has_ffmpeg else "best[ext=mp4]/best"
+
+
+def _height_filter(quality: str) -> str:
+    if quality.endswith("p"):
+        try:
+            height = int(quality[:-1])
+        except ValueError:
+            return ""
+        if height > 0:
+            return f"[height<={height}]"
+    return ""
+
+
+def _video_ext_filter(video_format: str) -> str:
+    if video_format in {"mp4", "webm", "flv", "mov", "m4v", "avi"}:
+        return f"[ext={video_format}]"
+    return ""
+
+
+def _video_codec_filters(codec: str) -> list[str]:
+    if codec == "h264":
+        return ["[vcodec^=avc1]"]
+    if codec == "av1":
+        return ["[vcodec^=av01]"]
+    if codec == "vp9":
+        return ["[vcodec^=vp9]"]
+    if codec == "h265":
+        return ["[vcodec^=hev1]", "[vcodec^=hvc1]"]
+    if codec == "vp8":
+        return ["[vcodec^=vp8]"]
+    return [""]
+
+
+def _audio_ext_filter(audio_format: str) -> str:
+    if audio_format in {"m4a", "webm", "opus"}:
+        return f"[ext={audio_format}]"
+    return ""
+
+
+def _audio_codec_filter(codec: str) -> str:
+    if codec == "aac":
+        return "[acodec^=mp4a]"
+    if codec == "opus":
+        return "[acodec^=opus]"
+    if codec == "mp3":
+        return "[acodec^=mp3]"
+    if codec == "vorbis":
+        return "[acodec^=vorbis]"
+    if codec == "flac":
+        return "[acodec^=flac]"
+    if codec == "ac3":
+        return "[acodec*=ac3]"
+    return ""
+
+
+def _merge_output_format(video_format: str, video_codec: str, audio_format: str, audio_codec: str) -> str:
+    if video_format in {"mp4", "webm", "mkv"}:
+        return video_format
+    if video_format == "auto":
+        if video_codec in {"auto", "h264", "h265"} and audio_codec in {"auto", "aac"} and audio_format in {"auto", "m4a"}:
+            return "mp4"
+        return "mkv"
+    return ""
+
+
+def _quality_label(quality: str, video_format: str, video_codec: str, audio_format: str, audio_codec: str) -> str:
+    return f"{quality}/{video_format}/{video_codec}/{audio_format}/{audio_codec}"
 
 
 def _download_audio(
@@ -337,20 +445,16 @@ def _download_audio(
     progress_hook: ProgressCallback,
     saved_files: list[str],
     cookie_options: dict[str, Any] | None,
+    audio_format: str,
+    audio_codec: str,
     started_at: float,
 ) -> dict[str, str]:
     base_options = build_base_options(download_dir, save_subtitle, save_description, progress_hook, cookie_options)
     primary = dict(base_options)
     primary.update(
         {
-            "format": "bestaudio/best",
-            "postprocessors": [
-                {
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "m4a",
-                    "preferredquality": "0",
-                }
-            ],
+            "format": _audio_format_for_codec(audio_format, audio_codec),
+            "postprocessors": _audio_postprocessors(audio_format, audio_codec),
         }
     )
 
@@ -358,10 +462,10 @@ def _download_audio(
         info = _run_ydl(url, primary)
         result = _result(
             "success",
-            _best_save_path(saved_files, info, download_dir, {"m4a", "mp3", "opus", "webm"}, started_at),
-            "bestaudio-m4a",
+            _best_save_path(saved_files, info, download_dir, {"m4a", "mp3", "opus", "webm", "wav", "flac"}, started_at),
+            f"bestaudio-{audio_format}-{audio_codec}",
         )
-        return _ensure_output_or_failed(result, saved_files, info, download_dir, started_at, {"m4a", "mp3", "opus", "webm"})
+        return _ensure_output_or_failed(result, saved_files, info, download_dir, started_at, {"m4a", "mp3", "opus", "webm", "wav", "flac"})
     except DownloadError as first_error:
         fallback = dict(base_options)
         fallback.update({"format": "bestaudio/best"})
@@ -369,15 +473,47 @@ def _download_audio(
             info = _run_ydl(url, fallback)
             result = _result(
                 "success",
-                _best_save_path(saved_files, info, download_dir, {"m4a", "mp3", "opus", "webm"}, started_at),
+                _best_save_path(saved_files, info, download_dir, {"m4a", "mp3", "opus", "webm", "wav", "flac"}, started_at),
                 "bestaudio-original",
             )
-            return _ensure_output_or_failed(result, saved_files, info, download_dir, started_at, {"m4a", "mp3", "opus", "webm"})
+            return _ensure_output_or_failed(result, saved_files, info, download_dir, started_at, {"m4a", "mp3", "opus", "webm", "wav", "flac"})
         except Exception as fallback_error:
             message = humanize_error(str(fallback_error or first_error))
             return _result("failed", str(download_dir), "bestaudio", message)
     except Exception as error:
         return _result("failed", str(download_dir), "bestaudio", humanize_error(str(error)))
+
+
+def _audio_format_for_codec(audio_format: str, codec: str) -> str:
+    audio_ext_filter = _audio_ext_filter(audio_format)
+    audio_codec_filter = _audio_codec_filter(codec)
+    if audio_ext_filter or audio_codec_filter:
+        return f"bestaudio{audio_ext_filter}{audio_codec_filter}/bestaudio/best"
+    if codec == "aac":
+        return "bestaudio[acodec^=mp4a]/bestaudio/best"
+    if codec == "opus":
+        return "bestaudio[acodec^=opus]/bestaudio/best"
+    return "bestaudio/best"
+
+
+def _audio_postprocessors(audio_format: str, codec: str) -> list[dict[str, str]]:
+    if audio_format in {"m4a", "mp3", "opus", "wav", "flac"}:
+        return [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": audio_format,
+                "preferredquality": "0",
+            }
+        ]
+    if audio_format == "auto" and codec == "aac":
+        return [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "m4a",
+                "preferredquality": "0",
+            }
+        ]
+    return []
 
 
 def _save_subtitles(

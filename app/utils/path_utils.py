@@ -36,6 +36,10 @@ def ffprobe_executable() -> Path:
     return bin_dir() / "ffprobe.exe"
 
 
+def app_icon_file() -> Path:
+    return project_root() / "DownEase.png"
+
+
 def ffmpeg_location() -> Path | None:
     """yt-dlp 接收目录作为 FFmpeg 位置。"""
     return bin_dir() if ffmpeg_executable().exists() else None
