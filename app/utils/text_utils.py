@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import re
+
+
+def normalize_urls(raw_items: list[str]) -> list[str]:
+    """清理空行、提取行内链接并按原顺序去重。"""
+    result: list[str] = []
+    seen: set[str] = set()
+
+    for item in raw_items:
+        text = item.strip()
+        urls = re.findall(r"https?://[^\s\"'<>]+", text)
+        candidates = urls or [text]
+        for candidate in candidates:
+            url = candidate.rstrip("，。,.、；;）)]}")
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            result.append(url)
+
+    return result
+
+
+def humanize_error(message: str) -> str:
+    """把常见英文错误转换成普通用户能看懂的中文提示。"""
+    text = re.sub(r"\s+", " ", message or "").strip()
+    lower = text.lower()
+
+    if not text:
+        return "操作失败：未知错误。"
+    if "http error 412" in lower or "precondition failed" in lower:
+        return "平台拒绝了本次请求：B 站这类错误通常需要登录 Cookie，或当前 Cookie/IP 被风控限制。"
+    if "unsupported url" in lower or "not a valid url" in lower:
+        return "链接无法识别：请检查链接是否来自支持的平台。"
+    if "private video" in lower or "login" in lower or "sign in" in lower:
+        return "当前内容可能需要登录或是私密内容，V0 暂不支持。"
+    if "could not find" in lower and "cookies database" in lower:
+        return "浏览器 Cookie 读取失败：没有找到该浏览器的 Cookie 数据库，请换用已登录的浏览器或导出 cookies.txt。"
+    if "could not copy" in lower and "cookie database" in lower:
+        return "浏览器 Cookie 读取失败：Cookie 数据库可能被浏览器占用，请关闭浏览器后重试，或导出 cookies.txt。"
+    if "failed to decrypt with dpapi" in lower:
+        return "Chrome Cookie 解密失败：当前 Chrome 的 Cookie 无法被 yt-dlp 直接读取，请导出 cookies.txt 后使用 --cookies。"
+    if "drm" in lower:
+        return "当前内容可能受 DRM 保护，V0 不支持下载。"
+    if "copyright" in lower or "not available" in lower:
+        return "当前内容不可用，可能已下架、地区受限或平台限制访问。"
+    if "http error 404" in lower or "not found" in lower:
+        return "链接无法访问：请检查链接是否正确或内容是否已删除。"
+    if "timed out" in lower or "timeout" in lower:
+        return "网络超时：请稍后重试。"
+    if "network" in lower or "connection" in lower or "unable to download webpage" in lower:
+        return "网络连接失败：请检查网络后重试。"
+    if "ffmpeg" in lower:
+        return "FFmpeg 处理失败：请确认 bin/ffmpeg.exe 是否存在。"
+    if "permission" in lower or "access is denied" in lower:
+        return "保存失败：当前目录没有写入权限，请更换保存路径。"
+    if "no space" in lower or "disk" in lower:
+        return "保存失败：磁盘空间可能不足。"
+
+    return f"操作失败：{text}"

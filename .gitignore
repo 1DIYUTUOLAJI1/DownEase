@@ -1,0 +1,11 @@
+.venv/
+.cache/
+.idea/
+__pycache__/
+*.py[cod]
+cookies.txt
+*.cookies.txt
+bin/*.exe
+downloads/*
+!downloads/.gitkeep
+config/history.json

@@ -1,0 +1,8 @@
+{
+  "download_dir": "downloads",
+  "default_mode": "video",
+  "default_video_format": "mp4",
+  "default_audio_format": "m4a",
+  "save_subtitle": true,
+  "save_description": true
+}
