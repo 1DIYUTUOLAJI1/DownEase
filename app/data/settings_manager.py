@@ -10,6 +10,7 @@ from app.utils.path_utils import bin_dir, downloads_dir, settings_file
 DEFAULT_SETTINGS: dict[str, Any] = {
     "download_dir": "downloads",
     "default_mode": "video",
+    "default_quality": "best",
     "default_video_format": "mp4",
     "default_audio_format": "m4a",
     "save_subtitle": True,

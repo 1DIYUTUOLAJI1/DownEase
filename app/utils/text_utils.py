@@ -24,13 +24,16 @@ def normalize_urls(raw_items: list[str]) -> list[str]:
 
 def humanize_error(message: str) -> str:
     """把常见英文错误转换成普通用户能看懂的中文提示。"""
-    text = re.sub(r"\s+", " ", message or "").strip()
+    clean_message = strip_ansi(message or "")
+    text = re.sub(r"\s+", " ", clean_message).strip()
     lower = text.lower()
 
     if not text:
         return "操作失败：未知错误。"
     if "http error 412" in lower or "precondition failed" in lower:
         return "平台拒绝了本次请求：B 站这类错误通常需要登录 Cookie，或当前 Cookie/IP 被风控限制。"
+    if "http error 403" in lower or "403: forbidden" in lower:
+        return "平台拒绝了视频数据请求：YouTube 公开视频请先尝试不使用 Cookie；若仍失败，可能需要更新 yt-dlp、降低清晰度，或等待 yt-dlp 适配 YouTube 的风控/PO Token 变化。"
     if "unsupported url" in lower or "not a valid url" in lower:
         return "链接无法识别：请检查链接是否来自支持的平台。"
     if "private video" in lower or "login" in lower or "sign in" in lower:
@@ -59,3 +62,8 @@ def humanize_error(message: str) -> str:
         return "保存失败：磁盘空间可能不足。"
 
     return f"操作失败：{text}"
+
+
+def strip_ansi(value: str) -> str:
+    """移除控制台颜色控制符。"""
+    return re.sub(r"\x1b\[[0-9;]*m", "", value)

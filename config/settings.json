@@ -1,6 +1,7 @@
 {
-  "download_dir": "downloads",
+  "download_dir": "D:\\DownEase-Downlad",
   "default_mode": "video",
+  "default_quality": "best",
   "default_video_format": "mp4",
   "default_audio_format": "m4a",
   "save_subtitle": true,

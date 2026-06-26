@@ -1,21 +1,22 @@
 # DownEase
 
-DownEase is a local command-line video download validator built with Python, yt-dlp, and FFmpeg.
+DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp 和 FFmpeg 开发。
 
-V0 focuses on verifying the core download flow before adding a desktop UI.
+当前版本已经从 V0 命令行验证版推进到 V1 桌面基础版：保留命令行能力，同时新增 Windows 图形化界面。
 
-## Features
+## 功能
 
-- Parse and download public video links.
-- Supports basic platform detection for YouTube, Bilibili, Douyin, and TikTok.
-- Download video, audio-only, subtitles-only, or description-only.
-- Save settings to `config/settings.json`.
-- Save local history to `config/history.json`.
-- Supports cookies through `--cookies` or `--cookies-from-browser` for authorized logged-in content.
+- 支持解析和下载公开视频链接。
+- 支持 YouTube、Bilibili、抖音、TikTok 的基础平台识别。
+- 支持下载视频、仅下载音频、仅保存字幕、仅保存简介。
+- 支持把配置保存到 `config/settings.json`。
+- 支持把本地下载历史保存到 `config/history.json`。
+- 支持通过 `--cookies` 或 `--cookies-from-browser` 使用授权登录态。
+- 支持 PySide6 图形化界面，包含链接输入、任务表格、进度、状态和日志。
 
-## Setup
+## 环境准备
 
-Create a virtual environment and install dependencies:
+创建虚拟环境并安装依赖：
 
 ```powershell
 cd D:\DownEase
@@ -24,41 +25,57 @@ cd D:\DownEase
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Download a Windows FFmpeg build and place these files under `bin/`:
+下载 Windows 版 FFmpeg，并把以下文件放到 `bin/` 目录：
 
 ```text
 bin/ffmpeg.exe
 bin/ffprobe.exe
 ```
 
-The FFmpeg binaries are intentionally not committed because they are large release artifacts.
+FFmpeg 二进制文件体积较大，不会提交到 GitHub 仓库。
 
-## Usage
+## 使用方法
 
-Download video:
+启动图形化界面：
+
+```powershell
+.\.venv\Scripts\python.exe main.py
+```
+
+显式启动图形化界面：
+
+```powershell
+.\.venv\Scripts\python.exe main.py --gui
+```
+
+命令行模式仍然可用。只要传入命令行参数，程序会自动进入 CLI 模式。
+
+下载视频：
 
 ```powershell
 .\.venv\Scripts\python.exe main.py --mode video "https://example.com/video"
 ```
 
-Download audio:
+仅下载音频：
 
 ```powershell
 .\.venv\Scripts\python.exe main.py --mode audio "https://example.com/video"
 ```
 
-Use Firefox cookies:
+使用 Firefox 登录态：
 
 ```powershell
 .\.venv\Scripts\python.exe main.py --cookies-from-browser firefox --mode video "https://www.bilibili.com/video/BVxxxx/"
 ```
 
-Use an exported Netscape cookies file:
+使用导出的 Netscape 格式 `cookies.txt`：
 
 ```powershell
 .\.venv\Scripts\python.exe main.py --cookies ".\cookies.txt" --mode video "https://www.bilibili.com/video/BVxxxx/"
 ```
 
-## Scope
+## 当前边界
 
-DownEase V0 is for local, authorized testing. It does not implement account systems, cloud downloading, DRM bypassing, paid-content circumvention, or platform restriction cracking.
+DownEase 当前用于本地、授权范围内的下载验证和个人 NAS 靶场测试。
+
+当前不实现账号系统、云端下载、DRM 绕过、付费内容绕过、私密内容破解或平台限制破解。
