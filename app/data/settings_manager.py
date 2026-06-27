@@ -19,6 +19,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "default_cookie_platform": "douyin",
     "default_cookie_file": "",
     "default_cookie_profile": "",
+    "language": "zh_CN",
     "save_subtitle": True,
     "save_description": True,
     "show_detailed_logs": True,

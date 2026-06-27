@@ -26,6 +26,8 @@ from app.core.cookie_manager import (
     platform_login_url,
     save_platform_cookies,
 )
+from app.i18n import option_label as translated_option_label
+from app.i18n import tr
 from app.utils.path_utils import app_icon_file
 
 
@@ -95,8 +97,7 @@ class CookieWebEnginePage(QWebEnginePage):
         lowered = message.lower()
         if "hev1" in lowered or "hvc1" in lowered or "hevc" in lowered or "playpromise.catch aborterror" in lowered:
             self.media_warning.emit(
-                "检测到内置浏览器不支持当前视频编码，页面里的“设备无网络”提示通常不是网络故障。"
-                "登录状态正常后可以直接保存 Cookie。"
+                tr("检测到内置浏览器不支持当前视频编码，页面里的“设备无网络”提示通常不是网络故障。登录状态正常后可以直接保存 Cookie。")
             )
         super().javaScriptConsoleMessage(level, message, line_number, source_id)
 
@@ -111,7 +112,7 @@ class CookieLoginDialog(QDialog):
         self.platform = platform
         self.initial_url = initial_url
         self.records: dict[tuple[str, str, str], CookieRecord] = {}
-        self.setWindowTitle(f"获取 Cookie - {platform_label(platform)}")
+        self.setWindowTitle(tr("获取 Cookie - {platform}", platform=translated_option_label("platform", platform, platform_label(platform))))
         self.resize(980, 720)
 
         icon_path = app_icon_file()
@@ -134,19 +135,19 @@ class CookieLoginDialog(QDialog):
         self.page.media_warning.connect(self._show_media_warning)
         self.web_view.setPage(self.page)
         self.web_view.urlChanged.connect(self._update_address)
-        self.web_view.loadStarted.connect(lambda: self.status_label.setText("正在加载页面..."))
-        self.web_view.loadProgress.connect(lambda value: self.status_label.setText(f"正在加载页面... {value}%"))
+        self.web_view.loadStarted.connect(lambda: self.status_label.setText(tr("正在加载页面...")))
+        self.web_view.loadProgress.connect(lambda value: self.status_label.setText(f"{tr('正在加载页面...')} {value}%"))
         self.web_view.loadFinished.connect(self._on_load_finished)
         self._configure_web_settings()
 
         self.address_edit = QLineEdit()
         self.address_edit.returnPressed.connect(self._open_address)
-        self.back_button = QPushButton("后退")
-        self.refresh_button = QPushButton("刷新")
-        self.open_home_button = QPushButton("打开登录首页")
-        self.open_target_button = QPushButton("打开目标链接")
-        self.save_button = QPushButton("保存 Cookie")
-        self.close_button = QPushButton("关闭")
+        self.back_button = QPushButton(tr("后退"))
+        self.refresh_button = QPushButton(tr("刷新"))
+        self.open_home_button = QPushButton(tr("打开登录首页"))
+        self.open_target_button = QPushButton(tr("打开目标链接"))
+        self.save_button = QPushButton(tr("保存 Cookie"))
+        self.close_button = QPushButton(tr("关闭"))
         self.back_button.clicked.connect(self.web_view.back)
         self.refresh_button.clicked.connect(self.web_view.reload)
         self.open_home_button.clicked.connect(self._open_home)
@@ -154,7 +155,7 @@ class CookieLoginDialog(QDialog):
         self.save_button.clicked.connect(self.save_cookies)
         self.close_button.clicked.connect(self.close)
         self.open_target_button.setEnabled(bool(self.initial_url))
-        self.status_label = QLabel("准备加载页面")
+        self.status_label = QLabel(tr("准备加载页面"))
         self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         self._build_layout()
@@ -164,7 +165,7 @@ class CookieLoginDialog(QDialog):
     def _build_layout(self) -> None:
         root = QVBoxLayout(self)
         top = QHBoxLayout()
-        top.addWidget(QLabel("地址"))
+        top.addWidget(QLabel(tr("地址")))
         top.addWidget(self.address_edit, stretch=1)
         top.addWidget(self.back_button)
         top.addWidget(self.refresh_button)
@@ -176,8 +177,10 @@ class CookieLoginDialog(QDialog):
         root.addLayout(top)
         root.addWidget(
             QLabel(
-                "请在此窗口手动登录。抖音短链建议先打开目标视频并播放几秒，再点击“保存 Cookie”。"
-                "DownEase 会保存本平台 Cookie 并更新 merged.txt。"
+                tr(
+                    "请在此窗口手动登录。抖音短链建议先打开目标视频并播放几秒，再点击“保存 Cookie”。"
+                    "DownEase 会保存本平台 Cookie 并更新 merged.txt。"
+                )
             )
         )
         root.addWidget(self.status_label)
@@ -217,7 +220,7 @@ class CookieLoginDialog(QDialog):
 
     def _load_url(self, url: str) -> None:
         self.address_edit.setText(url)
-        self.status_label.setText(f"正在打开：{url}")
+        self.status_label.setText(f"{tr('正在打开')}：{url}")
         self.web_view.load(QUrl.fromUserInput(url))
 
     def _update_address(self, url: QUrl) -> None:
@@ -226,9 +229,9 @@ class CookieLoginDialog(QDialog):
     def _on_load_finished(self, ok: bool) -> None:
         current_url = self.web_view.url().toString()
         if ok:
-            self.status_label.setText(f"页面加载完成：{current_url}")
+            self.status_label.setText(f"{tr('页面加载完成')}：{current_url}")
         else:
-            self.status_label.setText(f"页面加载失败：{current_url}。可以尝试刷新、打开登录首页，或再次打开目标链接。")
+            self.status_label.setText(f"{tr('页面加载失败')}：{current_url}。{tr('可以尝试刷新、打开登录首页，或再次打开目标链接。')}")
 
     def _show_media_warning(self, message: str) -> None:
         self.status_label.setText(message)
@@ -240,7 +243,7 @@ class CookieLoginDialog(QDialog):
 
     def save_cookies(self) -> None:
         self.save_button.setEnabled(False)
-        self.status_label.setText("正在读取并保存 Cookie...")
+        self.status_label.setText(tr("正在读取并保存 Cookie..."))
         self.profile.cookieStore().loadAllCookies()
         QTimer.singleShot(800, self._save_collected_cookies)
 
@@ -249,13 +252,14 @@ class CookieLoginDialog(QDialog):
             path, count = save_platform_cookies(self.platform, self.records.values())
         except Exception as error:
             self.save_button.setEnabled(True)
-            QMessageBox.warning(self, "DownEase", f"保存 Cookie 失败：{error}")
+            QMessageBox.warning(self, "DownEase", f"{tr('保存 Cookie 失败')}：{error}")
             return
 
         self.save_button.setEnabled(True)
         self.cookies_saved.emit(self.platform, str(path), count)
-        self.status_label.setText(f"已保存 {count} 条 Cookie：{path}")
-        QMessageBox.information(self, "DownEase", f"已保存 {count} 条 {platform_label(self.platform)} Cookie。")
+        self.status_label.setText(f"{tr('已保存')} {count} {tr('条 Cookie')}：{path}")
+        platform_name = translated_option_label("platform", self.platform, platform_label(self.platform))
+        QMessageBox.information(self, "DownEase", f"{tr('已保存')} {count} {platform_name} {tr('条 Cookie')}。")
 
     def closeEvent(self, event: QCloseEvent) -> None:
         try:

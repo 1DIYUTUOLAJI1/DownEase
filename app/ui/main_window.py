@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -28,6 +29,9 @@ from app.core.cookie_manager import INTERNAL_BROWSER_USER_AGENT, cookie_platform
 from app.core.dependencies import check_runtime_dependencies, missing_dependency_messages
 from app.core.task_queue import DownloadTask
 from app.data.settings_manager import load_settings, save_settings
+from app.i18n import option_label as translated_option_label
+from app.i18n import set_language
+from app.i18n import tr
 from app.ui.history_dialog import HistoryDialog
 from app.ui.log_panel import LogPanel
 from app.ui.settings_dialog import SettingsDialog
@@ -54,6 +58,7 @@ class MainWindow(QMainWindow):
         self.download_worker: DownloadWorker | None = None
         self.cookie_login_dialog: QWidget | None = None
         self._format_options_applied = False
+        self._option_labels: list[tuple[QLabel, str]] = []
         self.setWindowTitle(APP_DISPLAY_NAME)
         icon_path = app_icon_file()
         if icon_path.is_file():
@@ -62,72 +67,76 @@ class MainWindow(QMainWindow):
         self.format_options = default_format_options()
 
         self.link_input = QTextEdit()
-        self.link_input.setPlaceholderText("每行一个视频链接，也可以粘贴包含链接的整行文本")
+        self.link_input.setPlaceholderText(tr("每行一个视频链接，也可以粘贴包含链接的整行文本"))
         self.link_input.setMinimumHeight(110)
 
         self.mode_combo = QComboBox()
-        self.mode_combo.addItem("视频", "video")
-        self.mode_combo.addItem("音频", "audio")
-        self.mode_combo.addItem("仅字幕", "subtitle")
-        self.mode_combo.addItem("仅简介", "description")
+        self.mode_combo.addItem(tr("视频"), "video")
+        self.mode_combo.addItem(tr("音频"), "audio")
+        self.mode_combo.addItem(tr("仅字幕"), "subtitle")
+        self.mode_combo.addItem(tr("仅简介"), "description")
 
         self.quality_combo = QComboBox()
-        self._set_combo_options(self.quality_combo, self.format_options["qualities"], "best")
+        self._set_combo_options(self.quality_combo, self.format_options["qualities"], "best", "quality")
 
         self.video_format_combo = QComboBox()
-        self._set_combo_options(self.video_format_combo, self.format_options["video_formats"], "mp4")
+        self._set_combo_options(self.video_format_combo, self.format_options["video_formats"], "mp4", "video_format")
 
         self.video_codec_combo = QComboBox()
-        self._set_combo_options(self.video_codec_combo, self.format_options["video_codecs"], "h264")
+        self._set_combo_options(self.video_codec_combo, self.format_options["video_codecs"], "h264", "video_codec")
 
         self.audio_format_combo = QComboBox()
-        self._set_combo_options(self.audio_format_combo, self.format_options["audio_formats"], "m4a")
+        self._set_combo_options(self.audio_format_combo, self.format_options["audio_formats"], "m4a", "audio_format")
 
         self.audio_codec_combo = QComboBox()
-        self._set_combo_options(self.audio_codec_combo, self.format_options["audio_codecs"], "aac")
+        self._set_combo_options(self.audio_codec_combo, self.format_options["audio_codecs"], "aac", "audio_codec")
 
-        self.subtitle_check = QCheckBox("保存字幕")
-        self.description_check = QCheckBox("保存简介")
+        self.subtitle_check = QCheckBox(tr("保存字幕"))
+        self.description_check = QCheckBox(tr("保存简介"))
         self.subtitle_check.setChecked(bool(self.settings.get("save_subtitle", True)))
         self.description_check.setChecked(bool(self.settings.get("save_description", True)))
 
         self.download_dir_edit = QLineEdit(str(resolve_download_dir(str(self.settings.get("download_dir", "downloads")))))
-        self.select_dir_button = QPushButton("选择文件夹")
+        self.select_dir_button = QPushButton(tr("选择文件夹"))
         self.select_dir_button.clicked.connect(self.select_download_dir)
 
         self.cookie_mode_combo = QComboBox()
-        self.cookie_mode_combo.addItem("不使用", "none")
-        self.cookie_mode_combo.addItem("使用内置 Cookie", "managed")
+        self.cookie_mode_combo.addItem(tr("不使用"), "none")
+        self.cookie_mode_combo.addItem(tr("使用内置 Cookie"), "managed")
         self.cookie_mode_combo.addItem("Microsoft Edge", "edge")
         self.cookie_mode_combo.addItem("Chrome", "chrome")
         self.cookie_mode_combo.addItem("Firefox", "firefox")
         self.cookie_mode_combo.addItem("Brave", "brave")
         self.cookie_mode_combo.addItem("Vivaldi", "vivaldi")
         self.cookie_mode_combo.addItem("Opera", "opera")
-        self.cookie_mode_combo.addItem("Chromium / 国产Chrome内核", "chromium")
+        self.cookie_mode_combo.addItem(tr("Chromium / 国产Chrome内核"), "chromium")
         self.cookie_mode_combo.addItem("Whale", "whale")
         self.cookie_mode_combo.addItem("Safari", "safari")
         self.cookie_mode_combo.addItem("cookies.txt", "file")
         self.cookie_mode_combo.currentIndexChanged.connect(self.update_cookie_hint)
         self.cookie_file_edit = QLineEdit()
-        self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
+        self.cookie_file_edit.setPlaceholderText(tr("cookies.txt 路径，仅选择 cookies.txt 时使用"))
         self.cookie_profile_edit = QLineEdit()
-        self.cookie_profile_edit.setPlaceholderText("Profile，可留空；国产浏览器可填用户数据目录")
+        self.cookie_profile_edit.setPlaceholderText(tr("Profile，可留空；国产浏览器可填用户数据目录"))
         self.cookie_platform_combo = QComboBox()
         for platform, label in cookie_platforms():
-            self.cookie_platform_combo.addItem(label, platform)
-        self.get_cookie_button = QPushButton("获取 Cookie")
+            self.cookie_platform_combo.addItem(translated_option_label("platform", platform, label), platform)
+        self.get_cookie_button = QPushButton(tr("获取 Cookie"))
         self.get_cookie_button.clicked.connect(self.open_cookie_login_dialog)
-        self.select_cookie_button = QPushButton("选择 Cookie 文件")
+        self.select_cookie_button = QPushButton(tr("选择 Cookie 文件"))
         self.select_cookie_button.clicked.connect(self.select_cookie_file)
 
-        self.parse_button = QPushButton("解析链接")
-        self.download_button = QPushButton("开始下载")
-        self.clear_button = QPushButton("清空列表")
-        self.open_dir_button = QPushButton("打开下载文件夹")
-        self.history_button = QPushButton("历史记录")
-        self.settings_button = QPushButton("设置")
-        self.about_button = QPushButton("关于")
+        self.parse_button = QPushButton(tr("解析链接"))
+        self.download_button = QPushButton(tr("开始下载"))
+        self.clear_button = QPushButton(tr("清空列表"))
+        self.open_dir_button = QPushButton(tr("打开下载文件夹"))
+        self.history_button = QPushButton(tr("历史记录"))
+        self.settings_button = QToolButton()
+        self.settings_button.setObjectName("settingsGearButton")
+        self.settings_button.setText("⚙")
+        self.settings_button.setToolTip(tr("打开设置和语言"))
+        self.settings_button.setAccessibleName(tr("设置"))
+        self.about_button = QPushButton(tr("关于"))
         self.parse_button.clicked.connect(self.start_parse)
         self.download_button.clicked.connect(self.start_download)
         self.clear_button.clicked.connect(self.clear_tasks)
@@ -151,18 +160,19 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(10)
 
-        input_group = QGroupBox("链接输入")
-        input_layout = QVBoxLayout(input_group)
+        self.input_group = QGroupBox(tr("链接输入"))
+        input_layout = QVBoxLayout(self.input_group)
         input_layout.addWidget(self.link_input)
         input_layout.addWidget(self.parse_button)
 
-        options_group = QGroupBox("下载选项")
-        options_layout = QVBoxLayout(options_group)
+        self.options_group = QGroupBox(tr("下载选项"))
+        options_layout = QVBoxLayout(self.options_group)
         options_layout.setSpacing(8)
 
-        def option_label(text: str) -> QLabel:
-            label = QLabel(text)
-            label.setFixedWidth(58)
+        def option_label(text_key: str, width: int = 58) -> QLabel:
+            label = QLabel(tr(text_key))
+            label.setFixedWidth(width)
+            self._option_labels.append((label, text_key))
             return label
 
         format_row = QHBoxLayout()
@@ -201,7 +211,7 @@ class MainWindow(QMainWindow):
 
         cookie_tool_row = QHBoxLayout()
         cookie_tool_row.setSpacing(8)
-        cookie_tool_row.addWidget(option_label("Cookie平台"))
+        cookie_tool_row.addWidget(option_label("Cookie 平台", 86))
         cookie_tool_row.addWidget(self.cookie_platform_combo)
         cookie_tool_row.addWidget(self.get_cookie_button)
         cookie_tool_row.addStretch(1)
@@ -216,12 +226,12 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.clear_button)
         actions.addWidget(self.open_dir_button)
         actions.addWidget(self.history_button)
-        actions.addWidget(self.settings_button)
         actions.addWidget(self.about_button)
         actions.addStretch(1)
+        actions.addWidget(self.settings_button)
 
-        root.addWidget(input_group)
-        root.addWidget(options_group)
+        root.addWidget(self.input_group)
+        root.addWidget(self.options_group)
         root.addWidget(self.task_table, stretch=1)
         root.addLayout(actions)
         root.addWidget(self.log_panel)
@@ -242,16 +252,77 @@ class MainWindow(QMainWindow):
         self.get_cookie_button.setFixedWidth(130)
         self.select_dir_button.setFixedWidth(130)
         self.select_cookie_button.setFixedWidth(145)
+        self.settings_button.setFixedSize(48, 48)
 
         self.setStyleSheet(
             """
             QMainWindow, QWidget { font-size: 13px; }
             QGroupBox { font-weight: 600; padding-top: 12px; }
             QPushButton { min-height: 30px; padding: 4px 12px; }
+            QToolButton#settingsGearButton { font-size: 24px; font-weight: 600; padding: 0; }
             QLineEdit, QTextEdit, QComboBox { min-height: 28px; }
             QTableWidget { gridline-color: #d5d9df; }
             """
         )
+
+    def retranslate_ui(self) -> None:
+        self.link_input.setPlaceholderText(tr("每行一个视频链接，也可以粘贴包含链接的整行文本"))
+        self.subtitle_check.setText(tr("保存字幕"))
+        self.description_check.setText(tr("保存简介"))
+        self.select_dir_button.setText(tr("选择文件夹"))
+        self.get_cookie_button.setText(tr("获取 Cookie"))
+        self.select_cookie_button.setText(tr("选择 Cookie 文件"))
+        self.parse_button.setText(tr("解析链接"))
+        self.download_button.setText(tr("开始下载"))
+        self.clear_button.setText(tr("清空列表"))
+        self.open_dir_button.setText(tr("打开下载文件夹"))
+        self.history_button.setText(tr("历史记录"))
+        self.settings_button.setText("⚙")
+        self.settings_button.setToolTip(tr("打开设置和语言"))
+        self.settings_button.setAccessibleName(tr("设置"))
+        self.about_button.setText(tr("关于"))
+        self.input_group.setTitle(tr("链接输入"))
+        self.options_group.setTitle(tr("下载选项"))
+
+        for label, text_key in self._option_labels:
+            label.setText(tr(text_key))
+
+        self._set_combo_item_text(self.mode_combo, "video", tr("视频"))
+        self._set_combo_item_text(self.mode_combo, "audio", tr("音频"))
+        self._set_combo_item_text(self.mode_combo, "subtitle", tr("仅字幕"))
+        self._set_combo_item_text(self.mode_combo, "description", tr("仅简介"))
+        self._set_combo_item_text(self.cookie_mode_combo, "none", tr("不使用"))
+        self._set_combo_item_text(self.cookie_mode_combo, "managed", tr("使用内置 Cookie"))
+        self._set_combo_item_text(self.cookie_mode_combo, "chromium", tr("Chromium / 国产Chrome内核"))
+        self._set_combo_item_text(self.cookie_mode_combo, "file", "cookies.txt")
+        for platform, label in cookie_platforms():
+            self._set_combo_item_text(
+                self.cookie_platform_combo,
+                platform,
+                translated_option_label("platform", platform, label),
+            )
+
+        self._refresh_format_combo_labels()
+        self.update_cookie_hint()
+        self.task_table.retranslate_ui()
+        self.task_table.set_tasks(self.tasks)
+
+    def _set_combo_item_text(self, combo: QComboBox, value: str, text: str) -> None:
+        index = combo.findData(value)
+        if index >= 0:
+            combo.setItemText(index, text)
+
+    def _refresh_format_combo_labels(self) -> None:
+        for combo, group in (
+            (self.quality_combo, "quality"),
+            (self.video_format_combo, "video_format"),
+            (self.video_codec_combo, "video_codec"),
+            (self.audio_format_combo, "audio_format"),
+            (self.audio_codec_combo, "audio_codec"),
+        ):
+            for index in range(combo.count()):
+                value = str(combo.itemData(index) or "")
+                combo.setItemText(index, translated_option_label(group, value, combo.itemText(index)))
 
     def _load_default_mode(self) -> None:
         default_mode = str(self.settings.get("default_mode", "video"))
@@ -297,7 +368,7 @@ class MainWindow(QMainWindow):
         self.cookie_file_edit.setText(str(self.settings.get("default_cookie_file", "")))
         self.cookie_profile_edit.setText(str(self.settings.get("default_cookie_profile", "")))
 
-    def _set_combo_options(self, combo: QComboBox, options: list[dict[str, str]], selected: str) -> None:
+    def _set_combo_options(self, combo: QComboBox, options: list[dict[str, str]], selected: str, group: str) -> None:
         combo.blockSignals(True)
         combo.clear()
         seen: set[str] = set()
@@ -305,10 +376,10 @@ class MainWindow(QMainWindow):
             value = str(option.get("value") or "").strip()
             if not value or value in seen:
                 continue
-            combo.addItem(str(option.get("label") or value), value)
+            combo.addItem(translated_option_label(group, value, str(option.get("label") or value)), value)
             seen.add(value)
         if combo.count() == 0:
-            combo.addItem("自动", "auto")
+            combo.addItem(translated_option_label(group, "auto", "自动"), "auto")
         index = combo.findData(selected)
         combo.setCurrentIndex(index if index >= 0 else 0)
         combo.blockSignals(False)
@@ -323,30 +394,35 @@ class MainWindow(QMainWindow):
             self.quality_combo,
             list(format_options.get("qualities") or self.format_options["qualities"]),
             str(recommended.get("quality") or self.quality_combo.currentData() or "best"),
+            "quality",
         )
         self._set_combo_options(
             self.video_format_combo,
             list(format_options.get("video_formats") or self.format_options["video_formats"]),
             str(recommended.get("video_format") or self.video_format_combo.currentData() or "mp4"),
+            "video_format",
         )
         self._set_combo_options(
             self.video_codec_combo,
             list(format_options.get("video_codecs") or self.format_options["video_codecs"]),
             str(recommended.get("video_codec") or self.video_codec_combo.currentData() or "h264"),
+            "video_codec",
         )
         self._set_combo_options(
             self.audio_format_combo,
             list(format_options.get("audio_formats") or self.format_options["audio_formats"]),
             str(recommended.get("audio_format") or self.audio_format_combo.currentData() or "m4a"),
+            "audio_format",
         )
         self._set_combo_options(
             self.audio_codec_combo,
             list(format_options.get("audio_codecs") or self.format_options["audio_codecs"]),
             str(recommended.get("audio_codec") or self.audio_codec_combo.currentData() or "aac"),
+            "audio_codec",
         )
         self._format_options_applied = True
         self._sync_tasks_to_current_format_options()
-        self.log_panel.append_log("已根据解析结果更新清晰度、视频格式、视频编码、音频格式和音频编码。")
+        self.log_panel.append_log(tr("已根据解析结果更新清晰度、视频格式、视频编码、音频格式和音频编码。"))
 
     def _sync_tasks_to_current_format_options(self) -> None:
         for task in self.tasks:
@@ -358,8 +434,8 @@ class MainWindow(QMainWindow):
             self.task_table.update_task(task)
 
     def _log_startup(self) -> None:
-        self.log_panel.append_log(f"{APP_DISPLAY_NAME} 已启动")
-        self.log_panel.append_log(f"运行日志：{logs_dir() / 'app.log'}")
+        self.log_panel.append_log(f"{APP_DISPLAY_NAME} {tr('已启动')}")
+        self.log_panel.append_log(f"{tr('运行日志')}：{logs_dir() / 'app.log'}")
         logger = get_logger()
         logger.info("Main window opened, version=%s", APP_VERSION)
 
@@ -377,15 +453,15 @@ class MainWindow(QMainWindow):
             return
 
         if missing_dependency_messages(statuses) and not ffmpeg_executable().exists():
-            self.log_panel.append_log("提示：发布包 bin 目录建议保留 ffmpeg.exe、ffprobe.exe 和 yt-dlp.exe。")
+            self.log_panel.append_log(tr("提示：发布包 bin 目录建议保留 ffmpeg.exe、ffprobe.exe 和 yt-dlp.exe。"))
 
     def select_download_dir(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "选择下载文件夹", self.download_dir_edit.text())
+        path = QFileDialog.getExistingDirectory(self, tr("选择下载文件夹"), self.download_dir_edit.text())
         if path:
             self.download_dir_edit.setText(path)
 
     def select_cookie_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "选择 cookies.txt", os.getcwd(), "Cookies (*.txt);;All Files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("选择 cookies.txt"), os.getcwd(), "Cookies (*.txt);;All Files (*)")
         if path:
             self.cookie_mode_combo.setCurrentIndex(self.cookie_mode_combo.findData("file"))
             self.cookie_file_edit.setText(path)
@@ -393,27 +469,27 @@ class MainWindow(QMainWindow):
     def update_cookie_hint(self) -> None:
         mode = str(self.cookie_mode_combo.currentData())
         if mode == "managed":
-            self.cookie_profile_edit.setPlaceholderText("使用内置 Cookie 时此处不用填")
+            self.cookie_profile_edit.setPlaceholderText(tr("使用内置 Cookie 时此处不用填"))
             self.cookie_file_edit.setPlaceholderText("cookies/merged.txt")
         elif mode == "file":
-            self.cookie_profile_edit.setPlaceholderText("选择 cookies.txt 时此处不用填")
-            self.cookie_file_edit.setPlaceholderText("cookies.txt 路径")
+            self.cookie_profile_edit.setPlaceholderText(tr("选择 cookies.txt 时此处不用填"))
+            self.cookie_file_edit.setPlaceholderText(tr("cookies.txt 路径"))
         elif mode == "chromium":
-            self.cookie_profile_edit.setPlaceholderText("可填国产浏览器 User Data 或 Profile 路径")
-            self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
+            self.cookie_profile_edit.setPlaceholderText(tr("可填国产浏览器 User Data 或 Profile 路径"))
+            self.cookie_file_edit.setPlaceholderText(tr("cookies.txt 路径，仅选择 cookies.txt 时使用"))
         elif mode == "none":
-            self.cookie_profile_edit.setPlaceholderText("未使用登录态")
-            self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
+            self.cookie_profile_edit.setPlaceholderText(tr("未使用登录态"))
+            self.cookie_file_edit.setPlaceholderText(tr("cookies.txt 路径，仅选择 cookies.txt 时使用"))
         else:
-            self.cookie_profile_edit.setPlaceholderText("浏览器 Profile，可留空")
-            self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
+            self.cookie_profile_edit.setPlaceholderText(tr("浏览器 Profile，可留空"))
+            self.cookie_file_edit.setPlaceholderText(tr("cookies.txt 路径，仅选择 cookies.txt 时使用"))
 
     def open_cookie_login_dialog(self) -> None:
         platform = str(self.cookie_platform_combo.currentData() or "douyin")
         try:
             from app.ui.cookie_login_dialog import CookieLoginDialog
         except Exception as error:
-            QMessageBox.warning(self, "DownEase", f"内置浏览器不可用：{error}")
+            QMessageBox.warning(self, "DownEase", f"{tr('内置浏览器不可用')}：{error}")
             return
 
         if self.cookie_login_dialog is not None:
@@ -426,9 +502,10 @@ class MainWindow(QMainWindow):
         self.cookie_login_dialog = dialog
         dialog.show()
         if target_url:
-            self.log_panel.append_log(f"已打开目标链接用于刷新 Cookie：{target_url}")
+            self.log_panel.append_log(f"{tr('已打开目标链接用于刷新 Cookie')}：{target_url}")
         else:
-            self.log_panel.append_log(f"已打开 {platform_label(platform)} 登录页用于获取 Cookie")
+            platform_name = translated_option_label("platform", platform, platform_label(platform))
+            self.log_panel.append_log(f"{platform_name} {tr('已打开登录页用于获取 Cookie')}")
 
     def on_internal_cookies_saved(self, platform: str, path: str, count: int) -> None:
         merged = merged_cookie_file()
@@ -436,16 +513,17 @@ class MainWindow(QMainWindow):
         if index >= 0:
             self.cookie_mode_combo.setCurrentIndex(index)
         self.cookie_file_edit.setText(str(merged))
-        self.log_panel.append_log(f"已保存 {platform_label(platform)} Cookie：{count} 条，已更新 {merged}")
+        platform_name = translated_option_label("platform", platform, platform_label(platform))
+        self.log_panel.append_log(f"{tr('已保存')} {platform_name} Cookie：{count} {tr('条，已更新')} {merged}")
         self._save_cookie_settings()
 
     def clear_tasks(self) -> None:
         if self._is_busy():
-            QMessageBox.information(self, "DownEase", "任务运行中，暂时不能清空列表。")
+            QMessageBox.information(self, "DownEase", tr("任务运行中，暂时不能清空列表。"))
             return
         self.tasks.clear()
         self.task_table.set_tasks(self.tasks)
-        self.log_panel.append_log("任务列表已清空")
+        self.log_panel.append_log(tr("任务列表已清空"))
 
     def open_download_dir(self) -> None:
         path = self._download_dir()
@@ -464,30 +542,37 @@ class MainWindow(QMainWindow):
 
         settings = dialog.result_settings()
         settings.update(self._current_cookie_settings())
+        language_changed = str(settings.get("language", "zh_CN")) != str(self.settings.get("language", "zh_CN"))
         save_settings(settings)
+        if language_changed:
+            set_language(str(settings.get("language", "zh_CN")))
         self.settings = settings
         self._apply_settings_to_controls(settings)
+        if language_changed:
+            self.retranslate_ui()
         get_logger().info("Settings updated from UI")
-        self.log_panel.append_log("设置已保存。")
+        self.log_panel.append_log(tr("设置已保存。"))
+        if language_changed:
+            self.log_panel.append_log(tr("语言已切换。"))
 
     def show_about(self) -> None:
         QMessageBox.information(
             self,
-            "关于 DownEase",
+            tr("关于 DownEase"),
             f"{APP_DISPLAY_NAME}\n\n"
-            "本工具用于下载用户有权访问的公开视频或个人 NAS 靶场验证内容。\n"
-            "请遵守对应平台规则和当地法律法规。\n\n"
-            f"日志位置：{logs_dir() / 'app.log'}",
+            f"{tr('本工具用于下载用户有权访问的公开视频或个人 NAS 靶场验证内容。')}\n"
+            f"{tr('请遵守对应平台规则和当地法律法规。')}\n\n"
+            f"{tr('日志位置')}：{logs_dir() / 'app.log'}",
         )
 
     def start_parse(self) -> None:
         if self._is_busy():
-            QMessageBox.information(self, "DownEase", "当前还有任务在运行。")
+            QMessageBox.information(self, "DownEase", tr("当前还有任务在运行。"))
             return
 
         urls = normalize_urls(self.link_input.toPlainText().splitlines())
         if not urls:
-            QMessageBox.information(self, "DownEase", "请先粘贴视频链接。")
+            QMessageBox.information(self, "DownEase", tr("请先粘贴视频链接。"))
             return
 
         mode = str(self.mode_combo.currentData())
@@ -520,7 +605,7 @@ class MainWindow(QMainWindow):
 
         self.parse_button.setEnabled(False)
         self.download_button.setEnabled(False)
-        self.log_panel.append_log(f"开始解析 {len(self.tasks)} 个链接")
+        self.log_panel.append_log(f"{tr('开始解析')} {len(self.tasks)} {tr('个链接')}")
         self._start_parse_thread(cookie_options)
 
     def _start_parse_thread(self, cookie_options: dict[str, Any]) -> None:
@@ -541,19 +626,19 @@ class MainWindow(QMainWindow):
         self.parse_worker = None
         self.parse_button.setEnabled(True)
         self.download_button.setEnabled(True)
-        self.log_panel.append_log("解析流程结束")
+        self.log_panel.append_log(tr("解析流程结束"))
 
     def start_download(self) -> None:
         if self._is_busy():
-            QMessageBox.information(self, "DownEase", "当前还有任务在运行。")
+            QMessageBox.information(self, "DownEase", tr("当前还有任务在运行。"))
             return
         if not self.tasks:
-            QMessageBox.information(self, "DownEase", "没有可下载任务。")
+            QMessageBox.information(self, "DownEase", tr("没有可下载任务。"))
             return
 
         ready = [task for task in self.tasks if task.info]
         if not ready:
-            QMessageBox.information(self, "DownEase", "请先解析链接。")
+            QMessageBox.information(self, "DownEase", tr("请先解析链接。"))
             return
 
         try:
@@ -586,7 +671,7 @@ class MainWindow(QMainWindow):
 
         self.parse_button.setEnabled(False)
         self.download_button.setEnabled(False)
-        self.log_panel.append_log(f"开始下载 {len(ready)} 个任务")
+        self.log_panel.append_log(f"{tr('开始下载任务')} {len(ready)} {tr('个任务')}")
         self._start_download_thread(ready, settings, cookie_options)
 
     def _start_download_thread(self, tasks: list[DownloadTask], settings: dict[str, Any], cookie_options: dict[str, Any]) -> None:
@@ -607,7 +692,7 @@ class MainWindow(QMainWindow):
         self.download_worker = None
         self.parse_button.setEnabled(True)
         self.download_button.setEnabled(True)
-        self.log_panel.append_log("下载流程结束")
+        self.log_panel.append_log(tr("下载流程结束"))
 
     def update_task(self, index: int, values: dict[str, Any]) -> None:
         if index < 0 or index >= len(self.tasks):
@@ -643,7 +728,7 @@ class MainWindow(QMainWindow):
         if mode == "managed":
             path = merged_cookie_file()
             if not path.is_file():
-                raise ValueError("未找到内置 Cookie 文件，请先点击“获取 Cookie”并保存。")
+                raise ValueError(tr("未找到内置 Cookie 文件，请先点击“获取 Cookie”并保存。"))
             options = build_cookie_options(cookie_file=path)
             options["http_headers"] = {"User-Agent": INTERNAL_BROWSER_USER_AGENT}
             return options
@@ -652,7 +737,7 @@ class MainWindow(QMainWindow):
             if not path.is_absolute():
                 path = Path.cwd() / path
             if not path.is_file():
-                raise ValueError("未找到 cookies.txt 文件。")
+                raise ValueError(tr("未找到 cookies.txt 文件。"))
             return build_cookie_options(cookie_file=path)
 
         profile = self.cookie_profile_edit.text().strip() or None

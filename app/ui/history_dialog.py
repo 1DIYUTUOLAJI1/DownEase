@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.data.history_manager import clear_history, load_history
+from app.i18n import tr
 from app.utils.app_logger import get_logger
 from app.utils.path_utils import app_icon_file
 
@@ -40,7 +41,7 @@ class HistoryDialog(QDialog):
     def __init__(self, parent: Any = None) -> None:
         super().__init__(parent)
         self.records: list[dict[str, Any]] = []
-        self.setWindowTitle("下载历史")
+        self.setWindowTitle(tr("历史记录"))
         self.resize(920, 520)
 
         icon_path = app_icon_file()
@@ -48,7 +49,7 @@ class HistoryDialog(QDialog):
             self.setWindowIcon(QIcon(str(icon_path)))
 
         self.table = QTableWidget(0, len(COLUMNS))
-        self.table.setHorizontalHeaderLabels(COLUMNS)
+        self.table.setHorizontalHeaderLabels([tr(column) for column in COLUMNS])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
@@ -59,10 +60,10 @@ class HistoryDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
 
-        self.refresh_button = QPushButton("刷新")
-        self.open_folder_button = QPushButton("打开文件夹")
-        self.clear_button = QPushButton("清空历史")
-        self.close_button = QPushButton("关闭")
+        self.refresh_button = QPushButton(tr("刷新"))
+        self.open_folder_button = QPushButton(tr("打开文件夹"))
+        self.clear_button = QPushButton(tr("清空历史"))
+        self.close_button = QPushButton(tr("关闭"))
 
         self.refresh_button.clicked.connect(self.reload)
         self.open_folder_button.clicked.connect(self.open_selected_folder)
@@ -91,7 +92,7 @@ class HistoryDialog(QDialog):
     def open_selected_folder(self) -> None:
         row = self.table.currentRow()
         if row < 0:
-            QMessageBox.information(self, "DownEase", "请先选择一条历史记录。")
+            QMessageBox.information(self, "DownEase", tr("请先选择一条历史记录。"))
             return
 
         record = self.table.item(row, 5)
@@ -99,12 +100,12 @@ class HistoryDialog(QDialog):
             return
         folder = _folder_from_path(record.text())
         if not folder.exists():
-            QMessageBox.warning(self, "DownEase", "保存路径不存在，可能文件已经被移动或删除。")
+            QMessageBox.warning(self, "DownEase", tr("保存路径不存在，可能文件已经被移动或删除。"))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def clear_records(self) -> None:
-        result = QMessageBox.question(self, "DownEase", "确定要清空下载历史吗？文件本身不会被删除。")
+        result = QMessageBox.question(self, "DownEase", tr("确定要清空下载历史吗？文件本身不会被删除。"))
         if result != QMessageBox.Yes:
             return
         clear_history()
@@ -117,9 +118,9 @@ class HistoryDialog(QDialog):
         values = [
             record.get("title") or record.get("url") or "",
             record.get("platform") or "",
-            MODE_LABELS.get(str(record.get("mode") or ""), str(record.get("mode") or "")),
+            tr(MODE_LABELS.get(str(record.get("mode") or ""), str(record.get("mode") or ""))),
             record.get("download_time") or "",
-            STATUS_LABELS.get(str(record.get("status") or ""), str(record.get("status") or "")),
+            tr(STATUS_LABELS.get(str(record.get("status") or ""), str(record.get("status") or ""))),
             record.get("save_path") or "",
         ]
         for column, value in enumerate(values):

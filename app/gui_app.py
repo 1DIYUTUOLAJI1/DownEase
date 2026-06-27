@@ -6,7 +6,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from app.data.settings_manager import initialize_environment
-from app.ui.main_window import MainWindow
+from app.i18n import set_language
 from app.utils.app_logger import setup_logging
 from app.utils.path_utils import app_icon_file
 from app.version import APP_NAME, APP_VERSION
@@ -14,7 +14,11 @@ from app.version import APP_NAME, APP_VERSION
 
 def main() -> int:
     setup_logging()
-    initialize_environment()
+    settings = initialize_environment()
+    set_language(str(settings.get("language", "zh_CN")))
+
+    from app.ui.main_window import MainWindow
+
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)

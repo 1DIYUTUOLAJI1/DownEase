@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHeaderView, QTableWidget, QTableWidgetItem
 
 from app.core.task_queue import DownloadTask
+from app.i18n import tr
 
 STATUS_LABELS = {
     "waiting": "等待",
@@ -30,7 +31,7 @@ class TaskTable(QTableWidget):
 
     def __init__(self) -> None:
         super().__init__(0, len(COLUMNS))
-        self.setHorizontalHeaderLabels(COLUMNS)
+        self.retranslate_ui()
         self.setSelectionBehavior(QTableWidget.SelectRows)
         self.setEditTriggers(QTableWidget.NoEditTriggers)
         self.verticalHeader().setVisible(False)
@@ -43,6 +44,9 @@ class TaskTable(QTableWidget):
         self.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         self.setAlternatingRowColors(True)
 
+    def retranslate_ui(self) -> None:
+        self.setHorizontalHeaderLabels([tr(column) for column in COLUMNS])
+
     def set_tasks(self, tasks: list[DownloadTask]) -> None:
         self.setRowCount(0)
         for task in tasks:
@@ -54,10 +58,10 @@ class TaskTable(QTableWidget):
         values = [
             task.platform,
             task.title or task.url,
-            MODE_LABELS.get(task.mode, task.mode),
+            _mode_label(task.mode),
             task.quality,
             task.progress,
-            STATUS_LABELS.get(task.status, task.status),
+            _status_label(task.status),
             task.save_path,
         ]
         for column, value in enumerate(values):
@@ -75,10 +79,10 @@ class TaskTable(QTableWidget):
         values = [
             task.platform,
             task.title or task.url,
-            MODE_LABELS.get(task.mode, task.mode),
+            _mode_label(task.mode),
             task.quality,
             task.progress,
-            STATUS_LABELS.get(task.status, task.status),
+            _status_label(task.status),
             task.save_path,
         ]
         for column, value in enumerate(values):
@@ -88,3 +92,11 @@ class TaskTable(QTableWidget):
                 self.setItem(row, column, item)
             item.setText(str(value))
             item.setToolTip(str(value))
+
+
+def _mode_label(mode: str) -> str:
+    return tr(MODE_LABELS.get(mode, mode))
+
+
+def _status_label(status: str) -> str:
+    return tr(STATUS_LABELS.get(status, status))
