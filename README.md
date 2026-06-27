@@ -1,6 +1,6 @@
 # DownEase
 
-DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp 和 FFmpeg 开发。当前版本为 **v1.5.0 可分享测试版**，重点从“开发机可运行”推进到“解压后可直接给朋友试用”。
+DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp 和 FFmpeg 开发。当前版本为 **v1.5.1 可分享测试版**，重点从“开发机可运行”推进到“解压后可直接给朋友试用”。
 
 ## 功能
 
@@ -11,14 +11,16 @@ DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp �
 - 默认优先使用 Windows 兼容的 MP4 + H.264 + M4A + AAC。
 - 支持图形化界面内置浏览器半自动获取 Cookie，并合并到 `cookies/merged.txt`。
 - 支持下载历史窗口、设置窗口、打开下载文件夹。
+- 支持中英文界面切换和右下角齿轮设置入口。
 - 支持运行日志 `logs/app.log`，便于排查朋友电脑上的问题。
+- 支持启动时自动检查并更新 yt-dlp，以适配视频网站规则变化。
 - 支持程序目录不可写时自动改用 `%LOCALAPPDATA%\DownEase` 保存配置、历史、日志、Cookie 和下载目录。
 
 ## 当前边界
 
 DownEase 当前用于本地、授权范围内的下载验证和个人 NAS 靶场测试。
 
-当前不实现账号系统、云端下载、自动更新、安装器、安卓端、网页版、DRM 绕过、付费内容绕过、私密内容破解或平台限制绕过。
+当前不实现账号系统、云端下载、DownEase 应用本体自动更新、安装器、安卓端、网页版、DRM 绕过、付费内容绕过、私密内容破解或平台限制绕过。
 
 ## 开发环境运行
 
@@ -48,6 +50,14 @@ bin/ffprobe.exe
 
 FFmpeg 文件体积较大，不提交到 GitHub 仓库。缺少 FFmpeg 时，部分视频合并、音频提取或格式转换可能失败。
 
+## yt-dlp 更新
+
+DownEase 默认在启动时联网检查 yt-dlp 最新版本。如果本地版本落后，会自动下载最新 yt-dlp Python 包到本机数据目录，并优先使用更新后的版本。
+
+如果程序目录可写，也会尝试同步更新 `bin/yt-dlp.exe`。该 exe 主要用于发布包维护；DownEase 的解析和下载核心使用的是 Python 模块版本。
+
+如需关闭自动检查，可在设置中取消勾选“自动更新 yt-dlp”。
+
 ## Cookie
 
 图形化界面支持以下登录态方式：
@@ -65,7 +75,7 @@ FFmpeg 文件体积较大，不提交到 GitHub 仓库。缺少 FFmpeg 时，部
 docs/douyin-native-parser-todo.md
 ```
 
-## 打包 V1.5
+## 打包 V1.5.1
 
 使用 PowerShell：
 
@@ -81,11 +91,11 @@ cd D:\DownEase
 - 检查 `bin/ffmpeg.exe` 和 `bin/ffprobe.exe`。
 - 使用 PyInstaller onedir 模式构建 `dist/DownEase/DownEase.exe`。
 - 复制 `bin/`、`README.md`、`使用说明.txt`、`DownEase.png`。
-- 生成 `release/DownEase_v1.5.0_windows.zip`。
+- 生成 `release/DownEase_v1.5.1_windows.zip`。
 
 ## 发布包使用方式
 
-1. 解压 `DownEase_v1.5.0_windows.zip`。
+1. 解压 `DownEase_v1.5.1_windows.zip`。
 2. 双击 `DownEase.exe`。
 3. 粘贴公开视频链接。
 4. 点击解析。

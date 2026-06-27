@@ -4,9 +4,6 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from yt_dlp import YoutubeDL
-from yt_dlp.utils import DownloadError
-
 from app.utils.path_utils import ffmpeg_executable, ffmpeg_location
 from app.utils.text_utils import canonicalize_url, humanize_error
 from app.utils.yt_dlp_utils import QuietYtdlpLogger
@@ -114,9 +111,17 @@ def download_url(
 
 
 def _run_ydl(url: str, options: dict[str, Any]) -> dict[str, Any]:
+    from yt_dlp import YoutubeDL
+
     with YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=True)
         return info or {}
+
+
+def _download_error_type() -> type[Exception]:
+    from yt_dlp.utils import DownloadError
+
+    return DownloadError
 
 
 def _result(status: str, save_path: str, quality: str, error: str = "") -> dict[str, str]:
@@ -293,6 +298,7 @@ def _download_video(
     audio_codec: str,
     started_at: float,
 ) -> dict[str, str]:
+    download_error = _download_error_type()
     has_ffmpeg = ffmpeg_executable().exists()
     base_options = build_base_options(download_dir, save_subtitle, save_description, progress_hook, cookie_options)
 
@@ -314,7 +320,7 @@ def _download_video(
             _quality_label(quality, video_format, video_codec, audio_format, audio_codec),
         )
         return _ensure_output_or_failed(result, saved_files, info, download_dir, started_at, {"mp4", "mkv", "webm", "flv"})
-    except DownloadError as first_error:
+    except download_error as first_error:
         fallback = dict(base_options)
         fallback.update({"format": "best"})
         try:
@@ -449,6 +455,7 @@ def _download_audio(
     audio_codec: str,
     started_at: float,
 ) -> dict[str, str]:
+    download_error = _download_error_type()
     base_options = build_base_options(download_dir, save_subtitle, save_description, progress_hook, cookie_options)
     primary = dict(base_options)
     primary.update(
@@ -466,7 +473,7 @@ def _download_audio(
             f"bestaudio-{audio_format}-{audio_codec}",
         )
         return _ensure_output_or_failed(result, saved_files, info, download_dir, started_at, {"m4a", "mp3", "opus", "webm", "wav", "flac"})
-    except DownloadError as first_error:
+    except download_error as first_error:
         fallback = dict(base_options)
         fallback.update({"format": "bestaudio/best"})
         try:

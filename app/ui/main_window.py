@@ -28,6 +28,7 @@ from app.core.format_analyzer import default_format_options
 from app.core.cookie_manager import INTERNAL_BROWSER_USER_AGENT, cookie_platforms, merged_cookie_file, platform_label
 from app.core.dependencies import check_runtime_dependencies, missing_dependency_messages
 from app.core.task_queue import DownloadTask
+from app.core.ytdlp_update import YtdlpUpdateResult
 from app.data.settings_manager import load_settings, save_settings
 from app.i18n import option_label as translated_option_label
 from app.i18n import set_language
@@ -48,9 +49,10 @@ from app.workers.parse_worker import ParseWorker
 class MainWindow(QMainWindow):
     """DownEase V1 主窗口。"""
 
-    def __init__(self) -> None:
+    def __init__(self, ytdlp_update_result: YtdlpUpdateResult | None = None) -> None:
         super().__init__()
         self.settings = load_settings()
+        self.ytdlp_update_result = ytdlp_update_result
         self.tasks: list[DownloadTask] = []
         self.parse_thread: QThread | None = None
         self.download_thread: QThread | None = None
@@ -436,6 +438,8 @@ class MainWindow(QMainWindow):
     def _log_startup(self) -> None:
         self.log_panel.append_log(f"{APP_DISPLAY_NAME} {tr('已启动')}")
         self.log_panel.append_log(f"{tr('运行日志')}：{logs_dir() / 'app.log'}")
+        if self.ytdlp_update_result:
+            self.log_panel.append_log(self.ytdlp_update_result.message)
         logger = get_logger()
         logger.info("Main window opened, version=%s", APP_VERSION)
 

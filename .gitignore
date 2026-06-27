@@ -5,6 +5,7 @@ build/
 dist/
 release/
 logs/
+updates/
 __pycache__/
 *.py[cod]
 *.spec

@@ -20,6 +20,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "default_cookie_file": "",
     "default_cookie_profile": "",
     "language": "zh_CN",
+    "auto_update_ytdlp": True,
     "save_subtitle": True,
     "save_description": True,
     "show_detailed_logs": True,

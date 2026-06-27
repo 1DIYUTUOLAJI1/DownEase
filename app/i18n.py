@@ -80,6 +80,11 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "默认保存字幕": "Save subtitles by default",
         "默认保存简介": "Save description by default",
         "显示详细日志": "Show detailed logs",
+        "自动更新 yt-dlp": "Auto-update yt-dlp",
+        "立即检查更新": "Check Now",
+        "正在检查 yt-dlp 更新...": "Checking yt-dlp update...",
+        "当前 yt-dlp": "Current yt-dlp",
+        "手动更新进行中，请稍候。": "Manual update is running. Please wait.",
         "选择默认下载文件夹": "Choose Default Download Folder",
         "保存": "Save",
         "取消": "Cancel",
@@ -138,6 +143,12 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "正在读取并保存 Cookie...": "Reading and saving Cookie...",
         "保存 Cookie 失败": "Failed to save Cookie",
         "条 Cookie": "Cookie items",
+        "已跳过 yt-dlp 自动更新检查。": "Skipped yt-dlp auto-update check.",
+        "yt-dlp 自动更新检查失败": "yt-dlp auto-update check failed",
+        "并已更新 bin/yt-dlp.exe": "also updated bin/yt-dlp.exe",
+        "yt-dlp 已更新": "yt-dlp updated",
+        "yt-dlp 已是最新版本": "yt-dlp is up to date",
+        "yt-dlp 更新状态未知。": "yt-dlp update status is unknown.",
     }
 }
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -12,12 +14,15 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
 )
 
 from app.core.format_analyzer import default_format_options
+from app.core.ytdlp_update import YtdlpUpdateResult, imported_ytdlp_version, prepare_ytdlp_runtime
 from app.i18n import LANGUAGE_OPTIONS, current_language, option_label, tr
 from app.utils.path_utils import app_icon_file, resolve_download_dir
 
@@ -33,6 +38,8 @@ class SettingsDialog(QDialog):
     def __init__(self, settings: dict[str, Any], parent: Any = None) -> None:
         super().__init__(parent)
         self._settings = dict(settings)
+        self._update_thread: QThread | None = None
+        self._update_worker: YtdlpUpdateWorker | None = None
         self.setWindowTitle(tr("设置"))
         self.resize(560, 360)
 
@@ -66,6 +73,15 @@ class SettingsDialog(QDialog):
         self.subtitle_check = QCheckBox(tr("默认保存字幕"))
         self.description_check = QCheckBox(tr("默认保存简介"))
         self.detailed_logs_check = QCheckBox(tr("显示详细日志"))
+        self.auto_update_ytdlp_check = QCheckBox(tr("自动更新 yt-dlp"))
+        self.ytdlp_update_button = QPushButton(tr("立即检查更新"))
+        self.ytdlp_update_button.clicked.connect(self.start_ytdlp_update)
+        self.ytdlp_status_label = QLabel(f"{tr('当前 yt-dlp')}: {imported_ytdlp_version() or 'unknown'}")
+
+        ytdlp_update_row = QHBoxLayout()
+        ytdlp_update_row.addWidget(self.auto_update_ytdlp_check)
+        ytdlp_update_row.addWidget(self.ytdlp_update_button)
+        ytdlp_update_row.addStretch(1)
 
         self._load_current_values()
 
@@ -81,6 +97,8 @@ class SettingsDialog(QDialog):
         form.addRow("", self.subtitle_check)
         form.addRow("", self.description_check)
         form.addRow("", self.detailed_logs_check)
+        form.addRow("", ytdlp_update_row)
+        form.addRow("", self.ytdlp_status_label)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText(tr("保存"))
@@ -97,6 +115,35 @@ class SettingsDialog(QDialog):
         if path:
             self.download_dir_edit.setText(path)
 
+    def start_ytdlp_update(self) -> None:
+        if self._update_thread and self._update_thread.isRunning():
+            return
+        parent = self.parent()
+        if hasattr(parent, "_is_busy") and parent._is_busy():
+            QMessageBox.information(self, "DownEase", tr("当前还有任务在运行。"))
+            return
+
+        self.ytdlp_update_button.setEnabled(False)
+        self.ytdlp_status_label.setText(tr("正在检查 yt-dlp 更新..."))
+        self._update_thread = QThread(self)
+        self._update_worker = YtdlpUpdateWorker()
+        self._update_worker.moveToThread(self._update_thread)
+        self._update_thread.started.connect(self._update_worker.run)
+        self._update_worker.finished.connect(self.on_ytdlp_update_finished)
+        self._update_worker.finished.connect(self._update_thread.quit)
+        self._update_worker.finished.connect(self._update_worker.deleteLater)
+        self._update_thread.finished.connect(self._update_thread.deleteLater)
+        self._update_thread.finished.connect(self._clear_update_thread)
+        self._update_thread.start()
+
+    def on_ytdlp_update_finished(self, result: YtdlpUpdateResult) -> None:
+        self.ytdlp_update_button.setEnabled(True)
+        self.ytdlp_status_label.setText(result.message)
+
+    def _clear_update_thread(self) -> None:
+        self._update_thread = None
+        self._update_worker = None
+
     def result_settings(self) -> dict[str, Any]:
         settings = dict(self._settings)
         settings.update(
@@ -112,6 +159,7 @@ class SettingsDialog(QDialog):
                 "save_subtitle": self.subtitle_check.isChecked(),
                 "save_description": self.description_check.isChecked(),
                 "show_detailed_logs": self.detailed_logs_check.isChecked(),
+                "auto_update_ytdlp": self.auto_update_ytdlp_check.isChecked(),
             }
         )
         return settings
@@ -127,6 +175,21 @@ class SettingsDialog(QDialog):
         self.subtitle_check.setChecked(bool(self._settings.get("save_subtitle", True)))
         self.description_check.setChecked(bool(self._settings.get("save_description", True)))
         self.detailed_logs_check.setChecked(bool(self._settings.get("show_detailed_logs", True)))
+        self.auto_update_ytdlp_check.setChecked(bool(self._settings.get("auto_update_ytdlp", True)))
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._update_thread and self._update_thread.isRunning():
+            QMessageBox.information(self, "DownEase", tr("手动更新进行中，请稍候。"))
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+
+class YtdlpUpdateWorker(QObject):
+    finished = Signal(object)
+
+    def run(self) -> None:
+        self.finished.emit(prepare_ytdlp_runtime(auto_update=True, timeout=20))
 
 
 def _combo_from_options(options: list[dict[str, str]], group: str) -> QComboBox:

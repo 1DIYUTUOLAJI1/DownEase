@@ -6,9 +6,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from app.core.downloader import download_url
-from app.core.parser import ParseError, parse_video_info
 from app.core.platform_detect import detect_platform
+from app.core.ytdlp_update import prepare_ytdlp_runtime
 from app.data.history_manager import append_history
 from app.data.settings_manager import initialize_environment, settings_path
 from app.utils.app_logger import setup_logging
@@ -162,6 +161,9 @@ def handle_one_url(
     settings: dict[str, Any],
     cookie_options: dict[str, Any],
 ) -> None:
+    from app.core.downloader import download_url
+    from app.core.parser import ParseError, parse_video_info
+
     platform = detect_platform(url)
     print(f"\n[{index}/{total}] 平台：{platform} | 链接：{url}")
 
@@ -207,6 +209,9 @@ def main() -> int:
     args = build_parser().parse_args()
 
     settings = initialize_environment()
+    update_result = prepare_ytdlp_runtime(bool(settings.get("auto_update_ytdlp", True)))
+    if update_result.message:
+        print(update_result.message)
     print_environment_notice()
     try:
         cookie_options, cookie_label = make_cookie_options(args)
