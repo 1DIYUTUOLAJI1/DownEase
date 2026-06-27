@@ -1,94 +1,108 @@
 # DownEase
 
-DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp 和 FFmpeg 开发。
-
-当前版本已经从 V0 命令行验证版推进到 V1 桌面基础版：保留命令行能力，同时新增 Windows 图形化界面。
+DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp 和 FFmpeg 开发。当前版本为 **v1.5.0 可分享测试版**，重点从“开发机可运行”推进到“解压后可直接给朋友试用”。
 
 ## 功能
 
-- 支持解析和下载公开视频链接。
-- 支持 YouTube、Bilibili、抖音、TikTok 的基础平台识别。
-- 支持下载视频、仅下载音频、仅保存字幕、仅保存简介。
-- 支持自定义清晰度、视频格式、视频编码、音频格式和音频编码，默认优先使用 Windows 兼容的 MP4 + H.264 + M4A + AAC。
-- 图形化界面解析成功后，会自动检测当前视频可用的清晰度、视频格式、视频编码、音频格式和音频编码，并刷新对应下拉框。
-- 支持把配置保存到 `config/settings.json`。
-- 支持把本地下载历史保存到 `config/history.json`。
-- 支持通过 `--cookies` 或 `--cookies-from-browser` 使用授权登录态。
-- 支持图形化界面内置浏览器半自动获取 Cookie，并自动合并到本地 `cookies/merged.txt`。
-- 支持 PySide6 图形化界面，包含链接输入、任务表格、进度、状态和日志。
+- 支持 YouTube、Bilibili、抖音、TikTok 链接识别。
+- 支持视频下载、仅音频下载、仅字幕保存、仅简介保存。
+- 支持清晰度、视频格式、视频编码、音频格式、音频编码选择。
+- 解析成功后会根据平台返回的格式刷新可选项。
+- 默认优先使用 Windows 兼容的 MP4 + H.264 + M4A + AAC。
+- 支持图形化界面内置浏览器半自动获取 Cookie，并合并到 `cookies/merged.txt`。
+- 支持下载历史窗口、设置窗口、打开下载文件夹。
+- 支持运行日志 `logs/app.log`，便于排查朋友电脑上的问题。
+- 支持程序目录不可写时自动改用 `%LOCALAPPDATA%\DownEase` 保存配置、历史、日志、Cookie 和下载目录。
 
-## 环境准备
+## 当前边界
 
-创建虚拟环境并安装依赖：
+DownEase 当前用于本地、授权范围内的下载验证和个人 NAS 靶场测试。
+
+当前不实现账号系统、云端下载、自动更新、安装器、安卓端、网页版、DRM 绕过、付费内容绕过、私密内容破解或平台限制绕过。
+
+## 开发环境运行
 
 ```powershell
 cd D:\DownEase
 & 'D:\Program Files\Python313\python.exe' -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
 ```
 
-下载 Windows 版 FFmpeg，并把以下文件放到 `bin/` 目录：
+命令行模式仍可使用：
+
+```powershell
+.\.venv\Scripts\python.exe main.py --mode video "https://example.com/video"
+.\.venv\Scripts\python.exe main.py --mode audio "https://example.com/video"
+```
+
+## FFmpeg
+
+开发环境和发布包都建议提供：
 
 ```text
 bin/ffmpeg.exe
 bin/ffprobe.exe
 ```
 
-FFmpeg 二进制文件体积较大，不会提交到 GitHub 仓库。
+FFmpeg 文件体积较大，不提交到 GitHub 仓库。缺少 FFmpeg 时，部分视频合并、音频提取或格式转换可能失败。
 
-## 使用方法
+## Cookie
 
-启动图形化界面：
+图形化界面支持以下登录态方式：
 
-```powershell
-.\.venv\Scripts\python.exe main.py
+- 不使用 Cookie。
+- 使用内置 Cookie。
+- 从 Edge / Chrome / Firefox 等浏览器读取 Cookie。
+- 选择 Netscape 格式的 `cookies.txt`。
+
+内置 Cookie 会保存在本地 `cookies/` 目录，该目录已被 `.gitignore` 忽略，不会上传到 GitHub。请不要把 Cookie 文件发给别人。
+
+抖音如果仍提示 fresh cookies，通常不是 Cookie 文件没有写入，而是当前 yt-dlp 的抖音解析路径暂时没有通过平台网页接口风控。后续计划见：
+
+```text
+docs/douyin-native-parser-todo.md
 ```
 
-显式启动图形化界面：
+## 打包 V1.5
+
+使用 PowerShell：
 
 ```powershell
-.\.venv\Scripts\python.exe main.py --gui
+cd D:\DownEase
+.\tools\build_v1_5.ps1
 ```
 
-命令行模式仍然可用。只要传入命令行参数，程序会自动进入 CLI 模式。
+构建脚本会：
 
-下载视频：
+- 安装或更新 PyInstaller。
+- 下载 `bin/yt-dlp.exe`。
+- 检查 `bin/ffmpeg.exe` 和 `bin/ffprobe.exe`。
+- 使用 PyInstaller onedir 模式构建 `dist/DownEase/DownEase.exe`。
+- 复制 `bin/`、`README.md`、`使用说明.txt`、`DownEase.png`。
+- 生成 `release/DownEase_v1.5.0_windows.zip`。
 
-```powershell
-.\.venv\Scripts\python.exe main.py --mode video "https://example.com/video"
-```
+## 发布包使用方式
 
-仅下载音频：
+1. 解压 `DownEase_v1.5.0_windows.zip`。
+2. 双击 `DownEase.exe`。
+3. 粘贴公开视频链接。
+4. 点击解析。
+5. 确认下载选项。
+6. 点击开始下载。
 
-```powershell
-.\.venv\Scripts\python.exe main.py --mode audio "https://example.com/video"
-```
+不要直接在压缩包里运行程序，必须先解压。
 
-使用 Firefox 登录态：
+## 常见问题
 
-```powershell
-.\.venv\Scripts\python.exe main.py --cookies-from-browser firefox --mode video "https://www.bilibili.com/video/BVxxxx/"
-```
+- 打不开程序：确认已完整解压，杀毒软件没有隔离 exe。
+- 下载失败：先更新 yt-dlp，或降低清晰度，或尝试不使用 Cookie。
+- Bilibili 412：通常需要登录态 Cookie，建议使用 Firefox 或导出的 `cookies.txt`。
+- YouTube 403：可能是平台风控变化，尝试不使用 Cookie、降低清晰度或更新 yt-dlp。
+- 抖音 fresh cookies：当前 yt-dlp 抖音路径可能被风控，后续会开发抖音原生解析实验模块。
+- 文件无法播放：优先选择 MP4、H.264、M4A、AAC；AV1/HEVC/Opus 可能在部分 Windows 环境无法直接播放。
 
-Edge、Chrome、Brave、Vivaldi、Opera 等浏览器也可以在图形界面的“登录态”下拉框中选择。百度浏览器等国产 Chrome 内核浏览器可以尝试选择 `Chromium / 国产Chrome内核`，并在 Profile 栏填写对应的用户数据目录；如果读取失败，建议导出 `cookies.txt`。
+## 免责声明
 
-使用导出的 Netscape 格式 `cookies.txt`：
-
-```powershell
-.\.venv\Scripts\python.exe main.py --cookies ".\cookies.txt" --mode video "https://www.bilibili.com/video/BVxxxx/"
-```
-
-抖音 `https://www.douyin.com/jingxuan?modal_id=...` 这类链接会自动转换为视频页。抖音如提示需要 fresh cookies，请先在浏览器打开抖音并确认可正常观看，再选择对应浏览器登录态或重新导出最新 `cookies.txt`。
-
-图形化界面也可以使用“获取 Cookie”按钮打开内置浏览器。用户手动登录后点击“保存 Cookie”，程序会把当前平台 Cookie 保存到 `cookies/<platform>.txt`，并自动更新 `cookies/merged.txt`。这些文件属于敏感本地数据，已被 `.gitignore` 忽略。
-
-## 待办清单
-
-- 增加 Cookie 测试和刷新状态提示，进一步减少手动排查。
-
-## 当前边界
-
-DownEase 当前用于本地、授权范围内的下载验证和个人 NAS 靶场测试。
-
-当前不实现账号系统、云端下载、DRM 绕过、付费内容绕过、私密内容破解或平台限制破解。
+本工具仅用于下载用户有权访问的公开视频或个人 NAS 靶场验证内容。用户的一切操作与开发者无关，请自行遵守相关平台条款、版权规则和当地法律法规。

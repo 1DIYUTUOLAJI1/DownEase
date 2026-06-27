@@ -16,6 +16,7 @@ from app.core.task_queue import (
     task_to_history,
 )
 from app.data.history_manager import append_history
+from app.utils.app_logger import get_logger
 from app.utils.text_utils import strip_ansi
 
 
@@ -39,6 +40,7 @@ class DownloadWorker(QObject):
 
     @Slot()
     def run(self) -> None:
+        logger = get_logger()
         for task in self.tasks:
             if task.status not in {STATUS_READY, STATUS_FAILED} and not task.info:
                 continue
@@ -67,6 +69,7 @@ class DownloadWorker(QObject):
 
             self.task_updated.emit(task.index, {"status": STATUS_DOWNLOADING, "progress": "0%"})
             self.log.emit(f"开始下载：{task.title or task.url}")
+            logger.info("Download started: index=%s mode=%s title=%s", task.index, task.mode, task.title or task.url)
 
             task_settings = dict(self.settings)
             task_settings["default_quality"] = task.quality
@@ -93,6 +96,8 @@ class DownloadWorker(QObject):
                 speed = strip_ansi(str(data.get("_speed_str", ""))).strip()
                 eta = strip_ansi(str(data.get("_eta_str", ""))).strip()
                 self.task_updated.emit(task.index, {"progress": percent})
+                if not bool(self.settings.get("show_detailed_logs", True)):
+                    return
                 parts = [f"{task.title or task.url}：{percent}"]
                 if speed:
                     parts.append(speed)
@@ -118,6 +123,13 @@ class DownloadWorker(QObject):
             },
         )
         append_history(task_to_history(task, result))
+        get_logger().info(
+            "Download finished: index=%s status=%s save_path=%s error=%s",
+            task.index,
+            status,
+            result.get("save_path", ""),
+            result.get("error", ""),
+        )
 
         if status == STATUS_FINISHED:
             self.log.emit(f"下载完成：{result.get('save_path', '')}")

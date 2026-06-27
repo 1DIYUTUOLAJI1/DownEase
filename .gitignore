@@ -1,8 +1,14 @@
 .venv/
 .cache/
 .idea/
+build/
+dist/
+release/
+logs/
 __pycache__/
 *.py[cod]
+*.spec
+.downease_write_test
 cookies.txt
 *.cookies.txt
 cookies/

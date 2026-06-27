@@ -7,14 +7,17 @@ from PySide6.QtWidgets import QApplication
 
 from app.data.settings_manager import initialize_environment
 from app.ui.main_window import MainWindow
+from app.utils.app_logger import setup_logging
 from app.utils.path_utils import app_icon_file
+from app.version import APP_NAME, APP_VERSION
 
 
 def main() -> int:
+    setup_logging()
     initialize_environment()
     app = QApplication(sys.argv)
-    app.setApplicationName("DownEase")
-    app.setApplicationVersion("0.2.0")
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
     icon_path = app_icon_file()
     if icon_path.is_file():
         app.setWindowIcon(QIcon(str(icon_path)))

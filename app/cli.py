@@ -11,12 +11,12 @@ from app.core.parser import ParseError, parse_video_info
 from app.core.platform_detect import detect_platform
 from app.data.history_manager import append_history
 from app.data.settings_manager import initialize_environment, settings_path
+from app.utils.app_logger import setup_logging
 from app.utils.path_utils import ffmpeg_executable, project_root, resolve_download_dir
 from app.utils.text_utils import normalize_urls, strip_ansi
 from app.utils.yt_dlp_utils import build_cookie_options
+from app.version import APP_NAME, APP_VERSION
 
-APP_NAME = "DownEase"
-APP_VERSION = "0.2.0"
 SUPPORTED_MODES = ("video", "audio", "subtitle", "description")
 SUPPORTED_COOKIE_BROWSERS = ("edge", "chrome", "firefox", "brave", "vivaldi", "opera", "chromium", "whale", "safari")
 
@@ -31,7 +31,7 @@ def configure_console() -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="DownEase",
-        description="DownEase V0/V1 命令行下载验证版。",
+        description="DownEase V1.5 命令行下载工具。",
     )
     parser.add_argument("urls", nargs="*", help="视频链接，支持一次传入多个。")
     parser.add_argument(
@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--download-dir",
         default=None,
-        help="下载目录。相对路径按项目根目录解析。",
+        help="下载目录。相对路径按 DownEase 可写数据目录解析。",
     )
     cookie_group = parser.add_mutually_exclusive_group()
     cookie_group.add_argument(
@@ -203,6 +203,7 @@ def handle_one_url(
 
 def main() -> int:
     configure_console()
+    setup_logging()
     args = build_parser().parse_args()
 
     settings = initialize_environment()
@@ -228,7 +229,7 @@ def main() -> int:
     download_dir = resolve_download_dir(args.download_dir or str(settings.get("download_dir", "downloads")))
     download_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"{APP_NAME} V0/V1 CLI | 模式：{mode} | 保存目录：{download_dir}")
+    print(f"{APP_NAME} {APP_VERSION} CLI | 模式：{mode} | 保存目录：{download_dir}")
     if cookie_label:
         print(f"已启用登录态：{cookie_label}")
     print(f"待处理链接：{len(urls)} 个")

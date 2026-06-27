@@ -9,6 +9,7 @@ from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -24,13 +25,18 @@ from PySide6.QtWidgets import (
 
 from app.core.format_analyzer import default_format_options
 from app.core.cookie_manager import INTERNAL_BROWSER_USER_AGENT, cookie_platforms, merged_cookie_file, platform_label
+from app.core.dependencies import check_runtime_dependencies, missing_dependency_messages
 from app.core.task_queue import DownloadTask
 from app.data.settings_manager import load_settings, save_settings
+from app.ui.history_dialog import HistoryDialog
 from app.ui.log_panel import LogPanel
+from app.ui.settings_dialog import SettingsDialog
 from app.ui.task_table import TaskTable
-from app.utils.path_utils import app_icon_file, ffmpeg_executable, resolve_download_dir
+from app.utils.app_logger import get_logger
+from app.utils.path_utils import app_icon_file, ffmpeg_executable, logs_dir, resolve_download_dir
 from app.utils.text_utils import normalize_urls
 from app.utils.yt_dlp_utils import build_cookie_options
+from app.version import APP_DISPLAY_NAME, APP_VERSION
 from app.workers.download_worker import DownloadWorker
 from app.workers.parse_worker import ParseWorker
 
@@ -48,7 +54,7 @@ class MainWindow(QMainWindow):
         self.download_worker: DownloadWorker | None = None
         self.cookie_login_dialog: QWidget | None = None
         self._format_options_applied = False
-        self.setWindowTitle("DownEase V1")
+        self.setWindowTitle(APP_DISPLAY_NAME)
         icon_path = app_icon_file()
         if icon_path.is_file():
             self.setWindowIcon(QIcon(str(icon_path)))
@@ -119,10 +125,16 @@ class MainWindow(QMainWindow):
         self.download_button = QPushButton("开始下载")
         self.clear_button = QPushButton("清空列表")
         self.open_dir_button = QPushButton("打开下载文件夹")
+        self.history_button = QPushButton("历史记录")
+        self.settings_button = QPushButton("设置")
+        self.about_button = QPushButton("关于")
         self.parse_button.clicked.connect(self.start_parse)
         self.download_button.clicked.connect(self.start_download)
         self.clear_button.clicked.connect(self.clear_tasks)
         self.open_dir_button.clicked.connect(self.open_download_dir)
+        self.history_button.clicked.connect(self.open_history_dialog)
+        self.settings_button.clicked.connect(self.open_settings_dialog)
+        self.about_button.clicked.connect(self.show_about)
 
         self.task_table = TaskTable()
         self.log_panel = LogPanel()
@@ -203,6 +215,9 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.download_button)
         actions.addWidget(self.clear_button)
         actions.addWidget(self.open_dir_button)
+        actions.addWidget(self.history_button)
+        actions.addWidget(self.settings_button)
+        actions.addWidget(self.about_button)
         actions.addStretch(1)
 
         root.addWidget(input_group)
@@ -343,9 +358,26 @@ class MainWindow(QMainWindow):
             self.task_table.update_task(task)
 
     def _log_startup(self) -> None:
-        self.log_panel.append_log("DownEase V1 已启动")
-        if not ffmpeg_executable().exists():
-            self.log_panel.append_log("未找到 bin/ffmpeg.exe，部分视频合并或音频转换可能失败")
+        self.log_panel.append_log(f"{APP_DISPLAY_NAME} 已启动")
+        self.log_panel.append_log(f"运行日志：{logs_dir() / 'app.log'}")
+        logger = get_logger()
+        logger.info("Main window opened, version=%s", APP_VERSION)
+
+        statuses = check_runtime_dependencies()
+        for item in statuses:
+            if item.ok:
+                logger.info("Dependency ok: %s", item.name)
+            else:
+                logger.warning("Dependency missing: %s - %s", item.name, item.message)
+                self.log_panel.append_log(item.message)
+
+        blocking = [item.message for item in statuses if item.required and not item.ok]
+        if blocking:
+            QMessageBox.warning(self, "DownEase", "\n".join(blocking))
+            return
+
+        if missing_dependency_messages(statuses) and not ffmpeg_executable().exists():
+            self.log_panel.append_log("提示：发布包 bin 目录建议保留 ffmpeg.exe、ffprobe.exe 和 yt-dlp.exe。")
 
     def select_download_dir(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "选择下载文件夹", self.download_dir_edit.text())
@@ -419,6 +451,34 @@ class MainWindow(QMainWindow):
         path = self._download_dir()
         path.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        get_logger().info("Open download folder: %s", path)
+
+    def open_history_dialog(self) -> None:
+        dialog = HistoryDialog(self)
+        dialog.exec()
+
+    def open_settings_dialog(self) -> None:
+        dialog = SettingsDialog(self.settings, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+
+        settings = dialog.result_settings()
+        settings.update(self._current_cookie_settings())
+        save_settings(settings)
+        self.settings = settings
+        self._apply_settings_to_controls(settings)
+        get_logger().info("Settings updated from UI")
+        self.log_panel.append_log("设置已保存。")
+
+    def show_about(self) -> None:
+        QMessageBox.information(
+            self,
+            "关于 DownEase",
+            f"{APP_DISPLAY_NAME}\n\n"
+            "本工具用于下载用户有权访问的公开视频或个人 NAS 靶场验证内容。\n"
+            "请遵守对应平台规则和当地法律法规。\n\n"
+            f"日志位置：{logs_dir() / 'app.log'}",
+        )
 
     def start_parse(self) -> None:
         if self._is_busy():
@@ -564,6 +624,13 @@ class MainWindow(QMainWindow):
 
     def _download_dir(self) -> Path:
         return resolve_download_dir(self.download_dir_edit.text())
+
+    def _apply_settings_to_controls(self, settings: dict[str, Any]) -> None:
+        self.download_dir_edit.setText(str(resolve_download_dir(str(settings.get("download_dir", "downloads")))))
+        self.subtitle_check.setChecked(bool(settings.get("save_subtitle", True)))
+        self.description_check.setChecked(bool(settings.get("save_description", True)))
+        self.settings = settings
+        self._load_default_mode()
 
     def _first_input_url(self) -> str | None:
         urls = normalize_urls(self.link_input.toPlainText().splitlines())

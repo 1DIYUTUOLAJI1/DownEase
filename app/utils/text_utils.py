@@ -62,7 +62,7 @@ def humanize_error(message: str) -> str:
     if "unsupported url" in lower or "not a valid url" in lower:
         return "链接无法识别：请检查链接是否来自支持的平台。"
     if "private video" in lower or "login" in lower or "sign in" in lower:
-        return "当前内容可能需要登录或是私密内容，V0 暂不支持。"
+        return "当前内容可能需要登录或属于私密内容，不在当前版本支持范围内。"
     if "could not find" in lower and "cookies database" in lower:
         return "浏览器 Cookie 读取失败：没有找到该浏览器的 Cookie 数据库，请换用已登录的浏览器或导出 cookies.txt。"
     if "could not copy" in lower and "cookie database" in lower:
@@ -70,7 +70,7 @@ def humanize_error(message: str) -> str:
     if "failed to decrypt with dpapi" in lower:
         return "Chrome Cookie 解密失败：当前 Chrome 的 Cookie 无法被 yt-dlp 直接读取，请导出 cookies.txt 后使用 --cookies。"
     if "drm" in lower:
-        return "当前内容可能受 DRM 保护，V0 不支持下载。"
+        return "当前内容可能受 DRM 保护，不在当前版本支持范围内。"
     if "copyright" in lower or "not available" in lower:
         return "当前内容不可用，可能已下架、地区受限或平台限制访问。"
     if "http error 404" in lower or "not found" in lower:
