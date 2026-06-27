@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.format_analyzer import default_format_options
+from app.core.cookie_manager import INTERNAL_BROWSER_USER_AGENT, cookie_platforms, merged_cookie_file, platform_label
 from app.core.task_queue import DownloadTask
 from app.data.settings_manager import load_settings, save_settings
 from app.ui.log_panel import LogPanel
@@ -45,6 +46,7 @@ class MainWindow(QMainWindow):
         self.download_thread: QThread | None = None
         self.parse_worker: ParseWorker | None = None
         self.download_worker: DownloadWorker | None = None
+        self.cookie_login_dialog: QWidget | None = None
         self._format_options_applied = False
         self.setWindowTitle("DownEase V1")
         icon_path = app_icon_file()
@@ -89,6 +91,7 @@ class MainWindow(QMainWindow):
 
         self.cookie_mode_combo = QComboBox()
         self.cookie_mode_combo.addItem("不使用", "none")
+        self.cookie_mode_combo.addItem("使用内置 Cookie", "managed")
         self.cookie_mode_combo.addItem("Microsoft Edge", "edge")
         self.cookie_mode_combo.addItem("Chrome", "chrome")
         self.cookie_mode_combo.addItem("Firefox", "firefox")
@@ -104,6 +107,11 @@ class MainWindow(QMainWindow):
         self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
         self.cookie_profile_edit = QLineEdit()
         self.cookie_profile_edit.setPlaceholderText("Profile，可留空；国产浏览器可填用户数据目录")
+        self.cookie_platform_combo = QComboBox()
+        for platform, label in cookie_platforms():
+            self.cookie_platform_combo.addItem(label, platform)
+        self.get_cookie_button = QPushButton("获取 Cookie")
+        self.get_cookie_button.clicked.connect(self.open_cookie_login_dialog)
         self.select_cookie_button = QPushButton("选择 Cookie 文件")
         self.select_cookie_button.clicked.connect(self.select_cookie_file)
 
@@ -179,9 +187,17 @@ class MainWindow(QMainWindow):
         cookie_row.addWidget(self.select_cookie_button)
         cookie_row.addStretch(1)
 
+        cookie_tool_row = QHBoxLayout()
+        cookie_tool_row.setSpacing(8)
+        cookie_tool_row.addWidget(option_label("Cookie平台"))
+        cookie_tool_row.addWidget(self.cookie_platform_combo)
+        cookie_tool_row.addWidget(self.get_cookie_button)
+        cookie_tool_row.addStretch(1)
+
         options_layout.addLayout(format_row)
         options_layout.addLayout(path_row)
         options_layout.addLayout(cookie_row)
+        options_layout.addLayout(cookie_tool_row)
 
         actions = QHBoxLayout()
         actions.addWidget(self.download_button)
@@ -207,6 +223,8 @@ class MainWindow(QMainWindow):
         self.cookie_mode_combo.setFixedWidth(180)
         self.cookie_profile_edit.setFixedWidth(250)
         self.cookie_file_edit.setFixedWidth(340)
+        self.cookie_platform_combo.setFixedWidth(180)
+        self.get_cookie_button.setFixedWidth(130)
         self.select_dir_button.setFixedWidth(130)
         self.select_cookie_button.setFixedWidth(145)
 
@@ -250,6 +268,19 @@ class MainWindow(QMainWindow):
         audio_codec_index = self.audio_codec_combo.findData(default_audio_codec)
         if audio_codec_index >= 0:
             self.audio_codec_combo.setCurrentIndex(audio_codec_index)
+
+        default_cookie_mode = str(self.settings.get("default_cookie_mode", "none"))
+        cookie_mode_index = self.cookie_mode_combo.findData(default_cookie_mode)
+        if cookie_mode_index >= 0:
+            self.cookie_mode_combo.setCurrentIndex(cookie_mode_index)
+
+        default_cookie_platform = str(self.settings.get("default_cookie_platform", "douyin"))
+        cookie_platform_index = self.cookie_platform_combo.findData(default_cookie_platform)
+        if cookie_platform_index >= 0:
+            self.cookie_platform_combo.setCurrentIndex(cookie_platform_index)
+
+        self.cookie_file_edit.setText(str(self.settings.get("default_cookie_file", "")))
+        self.cookie_profile_edit.setText(str(self.settings.get("default_cookie_profile", "")))
 
     def _set_combo_options(self, combo: QComboBox, options: list[dict[str, str]], selected: str) -> None:
         combo.blockSignals(True)
@@ -329,7 +360,10 @@ class MainWindow(QMainWindow):
 
     def update_cookie_hint(self) -> None:
         mode = str(self.cookie_mode_combo.currentData())
-        if mode == "file":
+        if mode == "managed":
+            self.cookie_profile_edit.setPlaceholderText("使用内置 Cookie 时此处不用填")
+            self.cookie_file_edit.setPlaceholderText("cookies/merged.txt")
+        elif mode == "file":
             self.cookie_profile_edit.setPlaceholderText("选择 cookies.txt 时此处不用填")
             self.cookie_file_edit.setPlaceholderText("cookies.txt 路径")
         elif mode == "chromium":
@@ -341,6 +375,37 @@ class MainWindow(QMainWindow):
         else:
             self.cookie_profile_edit.setPlaceholderText("浏览器 Profile，可留空")
             self.cookie_file_edit.setPlaceholderText("cookies.txt 路径，仅选择 cookies.txt 时使用")
+
+    def open_cookie_login_dialog(self) -> None:
+        platform = str(self.cookie_platform_combo.currentData() or "douyin")
+        try:
+            from app.ui.cookie_login_dialog import CookieLoginDialog
+        except Exception as error:
+            QMessageBox.warning(self, "DownEase", f"内置浏览器不可用：{error}")
+            return
+
+        if self.cookie_login_dialog is not None:
+            self.cookie_login_dialog.close()
+
+        target_url = self._first_input_url()
+        dialog = CookieLoginDialog(platform, target_url, self)
+        dialog.cookies_saved.connect(self.on_internal_cookies_saved)
+        dialog.finished.connect(lambda _: setattr(self, "cookie_login_dialog", None))
+        self.cookie_login_dialog = dialog
+        dialog.show()
+        if target_url:
+            self.log_panel.append_log(f"已打开目标链接用于刷新 Cookie：{target_url}")
+        else:
+            self.log_panel.append_log(f"已打开 {platform_label(platform)} 登录页用于获取 Cookie")
+
+    def on_internal_cookies_saved(self, platform: str, path: str, count: int) -> None:
+        merged = merged_cookie_file()
+        index = self.cookie_mode_combo.findData("managed")
+        if index >= 0:
+            self.cookie_mode_combo.setCurrentIndex(index)
+        self.cookie_file_edit.setText(str(merged))
+        self.log_panel.append_log(f"已保存 {platform_label(platform)} Cookie：{count} 条，已更新 {merged}")
+        self._save_cookie_settings()
 
     def clear_tasks(self) -> None:
         if self._is_busy():
@@ -445,6 +510,7 @@ class MainWindow(QMainWindow):
         settings["default_video_codec"] = str(self.video_codec_combo.currentData())
         settings["default_audio_format"] = str(self.audio_format_combo.currentData())
         settings["default_audio_codec"] = str(self.audio_codec_combo.currentData())
+        settings.update(self._current_cookie_settings())
         settings["save_subtitle"] = self.subtitle_check.isChecked()
         settings["save_description"] = self.description_check.isChecked()
         save_settings(settings)
@@ -499,10 +565,21 @@ class MainWindow(QMainWindow):
     def _download_dir(self) -> Path:
         return resolve_download_dir(self.download_dir_edit.text())
 
+    def _first_input_url(self) -> str | None:
+        urls = normalize_urls(self.link_input.toPlainText().splitlines())
+        return urls[0] if urls else None
+
     def _cookie_options(self) -> dict[str, Any]:
         mode = str(self.cookie_mode_combo.currentData())
         if mode == "none":
             return {}
+        if mode == "managed":
+            path = merged_cookie_file()
+            if not path.is_file():
+                raise ValueError("未找到内置 Cookie 文件，请先点击“获取 Cookie”并保存。")
+            options = build_cookie_options(cookie_file=path)
+            options["http_headers"] = {"User-Agent": INTERNAL_BROWSER_USER_AGENT}
+            return options
         if mode == "file":
             path = Path(self.cookie_file_edit.text().strip()).expanduser()
             if not path.is_absolute():
@@ -513,6 +590,20 @@ class MainWindow(QMainWindow):
 
         profile = self.cookie_profile_edit.text().strip() or None
         return build_cookie_options(browser=mode, browser_profile=profile)
+
+    def _current_cookie_settings(self) -> dict[str, str]:
+        return {
+            "default_cookie_mode": str(self.cookie_mode_combo.currentData() or "none"),
+            "default_cookie_platform": str(self.cookie_platform_combo.currentData() or "douyin"),
+            "default_cookie_file": self.cookie_file_edit.text().strip(),
+            "default_cookie_profile": self.cookie_profile_edit.text().strip(),
+        }
+
+    def _save_cookie_settings(self) -> None:
+        settings = dict(self.settings)
+        settings.update(self._current_cookie_settings())
+        save_settings(settings)
+        self.settings = settings
 
     def _is_busy(self) -> bool:
         return bool(self.parse_thread and self.parse_thread.isRunning()) or bool(

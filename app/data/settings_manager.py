@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from app.data.history_manager import ensure_history_file
-from app.utils.path_utils import bin_dir, downloads_dir, settings_file
+from app.utils.path_utils import bin_dir, cookie_browser_profiles_dir, cookies_dir, downloads_dir, settings_file
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "download_dir": "downloads",
@@ -15,6 +15,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "default_audio_codec": "aac",
     "default_video_format": "mp4",
     "default_audio_format": "m4a",
+    "default_cookie_mode": "none",
+    "default_cookie_platform": "douyin",
+    "default_cookie_file": "",
+    "default_cookie_profile": "",
     "save_subtitle": True,
     "save_description": True,
 }
@@ -50,6 +54,8 @@ def initialize_environment() -> dict[str, Any]:
     """确保 V0 运行需要的目录和 JSON 文件存在。"""
     downloads_dir().mkdir(parents=True, exist_ok=True)
     bin_dir().mkdir(parents=True, exist_ok=True)
+    cookies_dir().mkdir(parents=True, exist_ok=True)
+    cookie_browser_profiles_dir().mkdir(parents=True, exist_ok=True)
     settings = load_settings()
     ensure_history_file()
     return settings

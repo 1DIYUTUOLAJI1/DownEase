@@ -58,7 +58,7 @@ def humanize_error(message: str) -> str:
     if "http error 403" in lower or "403: forbidden" in lower:
         return "平台拒绝了视频数据请求：YouTube 公开视频请先尝试不使用 Cookie；若仍失败，可能需要更新 yt-dlp、降低清晰度，或等待 yt-dlp 适配 YouTube 的风控/PO Token 变化。"
     if "fresh cookies" in lower:
-        return "抖音要求新鲜 Cookie：请在浏览器里打开一次抖音并确认能正常观看，再在登录态里选择对应浏览器；如果浏览器 Cookie 读取失败，请重新导出最新 cookies.txt。"
+        return "抖音要求新鲜 Cookie：请点击“获取 Cookie”，在弹出的内置浏览器里打开当前目标视频并播放几秒，然后重新保存 Cookie；如果仍失败，说明 yt-dlp 暂时无法通过当前抖音风控校验。"
     if "unsupported url" in lower or "not a valid url" in lower:
         return "链接无法识别：请检查链接是否来自支持的平台。"
     if "private video" in lower or "login" in lower or "sign in" in lower:

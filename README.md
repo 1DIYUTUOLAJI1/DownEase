@@ -14,6 +14,7 @@ DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp �
 - 支持把配置保存到 `config/settings.json`。
 - 支持把本地下载历史保存到 `config/history.json`。
 - 支持通过 `--cookies` 或 `--cookies-from-browser` 使用授权登录态。
+- 支持图形化界面内置浏览器半自动获取 Cookie，并自动合并到本地 `cookies/merged.txt`。
 - 支持 PySide6 图形化界面，包含链接输入、任务表格、进度、状态和日志。
 
 ## 环境准备
@@ -80,9 +81,11 @@ Edge、Chrome、Brave、Vivaldi、Opera 等浏览器也可以在图形界面的�
 
 抖音 `https://www.douyin.com/jingxuan?modal_id=...` 这类链接会自动转换为视频页。抖音如提示需要 fresh cookies，请先在浏览器打开抖音并确认可正常观看，再选择对应浏览器登录态或重新导出最新 `cookies.txt`。
 
+图形化界面也可以使用“获取 Cookie”按钮打开内置浏览器。用户手动登录后点击“保存 Cookie”，程序会把当前平台 Cookie 保存到 `cookies/<platform>.txt`，并自动更新 `cookies/merged.txt`。这些文件属于敏感本地数据，已被 `.gitignore` 忽略。
+
 ## 待办清单
 
-- 增加 Cookie 自动/半自动提取能力：记住登录态配置，提供 Cookie 测试、刷新和浏览器 Cookie 辅助读取流程，减少重复导入 `cookies.txt`。
+- 增加 Cookie 测试和刷新状态提示，进一步减少手动排查。
 
 ## 当前边界
 

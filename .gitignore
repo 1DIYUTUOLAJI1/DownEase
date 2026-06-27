@@ -5,6 +5,7 @@ __pycache__/
 *.py[cod]
 cookies.txt
 *.cookies.txt
+cookies/
 bin/*.exe
 downloads/*
 !downloads/.gitkeep

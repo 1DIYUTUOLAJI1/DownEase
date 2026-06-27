@@ -20,6 +20,14 @@ def downloads_dir() -> Path:
     return project_root() / "downloads"
 
 
+def cookies_dir() -> Path:
+    return project_root() / "cookies"
+
+
+def cookie_browser_profiles_dir() -> Path:
+    return cookies_dir() / "browser_profiles"
+
+
 def settings_file() -> Path:
     return config_dir() / "settings.json"
 
