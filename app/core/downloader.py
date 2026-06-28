@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+import os
+import re
+import subprocess
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
@@ -52,6 +58,7 @@ def download_url(
     settings: dict[str, Any],
     progress_hook: ProgressCallback | None = None,
     cookie_options: dict[str, Any] | None = None,
+    parsed_info: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """按指定模式下载或保存辅助文件。"""
     normalized_url = canonicalize_url(url)
@@ -72,6 +79,20 @@ def download_url(
     video_codec = str(settings.get("default_video_codec", "auto"))
     audio_format = str(settings.get("default_audio_format", "m4a"))
     audio_codec = str(settings.get("default_audio_codec", "auto"))
+
+    if _is_douyin_direct_info(parsed_info):
+        return _download_douyin_direct(
+            parsed_info or {},
+            mode,
+            download_dir,
+            collect_progress,
+            quality,
+            video_format,
+            video_codec,
+            audio_format,
+            audio_codec,
+            save_description,
+        )
 
     if mode == "video":
         return _download_video(
@@ -281,6 +302,402 @@ def _ensure_output_or_failed(
         return _result("failed", str(download_dir), result.get("quality", ""), f"下载未完成：只找到临时 .part 文件。{names}")
 
     return _result("failed", str(download_dir), result.get("quality", ""), "下载结束但没有找到最终文件，请重试或降低清晰度。")
+
+
+def _is_douyin_direct_info(info: dict[str, Any] | None) -> bool:
+    return bool(info and info.get("extractor") == "DownEaseDouyin" and info.get("formats"))
+
+
+def _download_douyin_direct(
+    info: dict[str, Any],
+    mode: str,
+    download_dir: Path,
+    progress_hook: ProgressCallback,
+    quality: str,
+    video_format: str,
+    video_codec: str,
+    audio_format: str,
+    audio_codec: str,
+    save_description: bool,
+) -> dict[str, str]:
+    if mode == "description":
+        return _save_direct_description(info, download_dir)
+    if mode == "subtitle":
+        return _result("skipped", str(download_dir), "subtitle", "平台未提供字幕。")
+
+    selected = _select_direct_format(info.get("formats") or [], quality, video_format, video_codec, audio_format, audio_codec)
+    if not selected:
+        return _result(
+            "failed",
+            str(download_dir),
+            _quality_label(quality, video_format, video_codec, audio_format, audio_codec),
+            "当前抖音解析结果没有匹配所选清晰度或格式，请改为自动或重新解析链接。",
+        )
+
+    if mode == "video":
+        return _download_douyin_direct_video(
+            info,
+            selected,
+            download_dir,
+            progress_hook,
+            quality,
+            video_format,
+            video_codec,
+            audio_format,
+            audio_codec,
+            save_description,
+        )
+    if mode == "audio":
+        return _download_douyin_direct_audio(
+            info,
+            selected,
+            download_dir,
+            progress_hook,
+            quality,
+            video_format,
+            video_codec,
+            audio_format,
+            audio_codec,
+            save_description,
+        )
+    raise ValueError(f"Unsupported mode: {mode}")
+
+
+def _download_douyin_direct_video(
+    info: dict[str, Any],
+    selected: dict[str, Any],
+    download_dir: Path,
+    progress_hook: ProgressCallback,
+    quality: str,
+    video_format: str,
+    video_codec: str,
+    audio_format: str,
+    audio_codec: str,
+    save_description: bool,
+) -> dict[str, str]:
+    output = _unique_path(download_dir / f"{_direct_base_name(info)}.{_direct_format_ext(selected)}")
+    error = _download_direct_file(str(selected.get("url") or ""), output, progress_hook)
+    if error:
+        return _result("failed", str(download_dir), _quality_label(quality, video_format, video_codec, audio_format, audio_codec), error)
+    if save_description:
+        _write_direct_description(info, output.with_suffix(".description"))
+    return _result("success", str(output), _direct_quality_label(selected, quality, video_format, video_codec, audio_format, audio_codec))
+
+
+def _download_douyin_direct_audio(
+    info: dict[str, Any],
+    selected: dict[str, Any],
+    download_dir: Path,
+    progress_hook: ProgressCallback,
+    quality: str,
+    video_format: str,
+    video_codec: str,
+    audio_format: str,
+    audio_codec: str,
+    save_description: bool,
+) -> dict[str, str]:
+    if not ffmpeg_executable().exists():
+        return _result("failed", str(download_dir), "audio-direct", "FFmpeg 处理失败：请确认 bin/ffmpeg.exe 是否存在。")
+
+    temp_video = _unique_path(download_dir / f"{_direct_base_name(info)}.source.{_direct_format_ext(selected)}")
+    error = _download_direct_file(str(selected.get("url") or ""), temp_video, progress_hook)
+    if error:
+        return _result("failed", str(download_dir), "audio-direct", error)
+
+    output = _unique_path(download_dir / f"{_direct_base_name(info)}.{_direct_audio_ext(audio_format)}")
+    error = _extract_audio_with_ffmpeg(temp_video, output, audio_format, audio_codec)
+    try:
+        temp_video.unlink(missing_ok=True)
+    except OSError:
+        pass
+    if error:
+        return _result("failed", str(download_dir), f"audio-direct-{audio_format}-{audio_codec}", error)
+    if save_description:
+        _write_direct_description(info, output.with_suffix(".description"))
+    return _result("success", str(output), f"audio-direct-{audio_format}-{audio_codec}")
+
+
+def _save_direct_description(info: dict[str, Any], download_dir: Path) -> dict[str, str]:
+    output = _unique_path(download_dir / f"{_direct_base_name(info)}.description")
+    if not _write_direct_description(info, output):
+        return _result("skipped", str(download_dir), "description", "平台未提供简介。")
+    return _result("success", str(output), "description")
+
+
+def _select_direct_format(
+    formats: list[dict[str, Any]],
+    quality: str,
+    video_format: str,
+    video_codec: str,
+    audio_format: str,
+    audio_codec: str,
+) -> dict[str, Any] | None:
+    candidates = [item for item in formats if isinstance(item, dict) and item.get("url")]
+    filtered = [
+        item
+        for item in candidates
+        if _direct_quality_matches(item, quality)
+        and _direct_video_format_matches(item, video_format)
+        and _direct_video_codec_matches(item, video_codec)
+        and _direct_audio_format_matches(item, audio_format)
+        and _direct_audio_codec_matches(item, audio_codec)
+    ]
+    if not filtered:
+        return None
+    return max(filtered, key=lambda item: (_direct_no_watermark_score(item), _direct_height(item), _direct_filesize(item)))
+
+
+def _direct_quality_matches(item: dict[str, Any], quality: str) -> bool:
+    if not quality.endswith("p"):
+        return True
+    try:
+        limit = int(quality[:-1])
+    except ValueError:
+        return True
+    height = _direct_height(item)
+    return bool(height and height <= limit)
+
+
+def _direct_video_format_matches(item: dict[str, Any], video_format: str) -> bool:
+    return video_format == "auto" or _direct_format_ext(item) == video_format
+
+
+def _direct_video_codec_matches(item: dict[str, Any], video_codec: str) -> bool:
+    return video_codec == "auto" or _direct_video_codec(item) == video_codec
+
+
+def _direct_audio_format_matches(item: dict[str, Any], audio_format: str) -> bool:
+    return audio_format == "auto" or _direct_audio_format(item) == audio_format
+
+
+def _direct_audio_codec_matches(item: dict[str, Any], audio_codec: str) -> bool:
+    return audio_codec == "auto" or _direct_audio_codec(item) == audio_codec
+
+
+def _download_direct_file(url: str, output: Path, progress_hook: ProgressCallback) -> str:
+    if not url:
+        return "抖音直链为空，无法下载。"
+    part = output.with_name(f"{output.name}.part")
+    headers = {
+        "Accept": "*/*",
+        "Referer": "https://www.douyin.com/",
+        "User-Agent": (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) "
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/125.0.6422.51 Mobile/15E148 Safari/604.1"
+        ),
+    }
+    request = urllib.request.Request(url, headers=headers)
+    started = time.monotonic()
+    downloaded = 0
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response, part.open("wb") as file:
+            total = _response_total(response)
+            while True:
+                chunk = response.read(1024 * 512)
+                if not chunk:
+                    break
+                file.write(chunk)
+                downloaded += len(chunk)
+                progress_hook(_direct_progress(output, downloaded, total, started))
+        os.replace(part, output)
+        progress_hook({"status": "finished", "filename": str(output)})
+        return ""
+    except urllib.error.HTTPError as error:
+        part.unlink(missing_ok=True)
+        if error.code == 403:
+            return "抖音直链请求被拒绝：请重新解析链接后再试，或重新获取 Cookie。"
+        return humanize_error(f"HTTP Error {error.code}: {error.reason}")
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        part.unlink(missing_ok=True)
+        return humanize_error(str(error))
+
+
+def _direct_progress(output: Path, downloaded: int, total: int, started: float) -> dict[str, Any]:
+    elapsed = max(time.monotonic() - started, 0.001)
+    speed = downloaded / elapsed
+    percent = f"{downloaded / total * 100:.1f}%" if total else "下载中"
+    eta = int((total - downloaded) / speed) if total and speed > 0 else None
+    return {
+        "status": "downloading",
+        "filename": str(output),
+        "_percent_str": percent,
+        "_speed_str": _format_bytes(speed) + "/s",
+        "_eta_str": str(eta) if eta is not None else "",
+    }
+
+
+def _response_total(response: Any) -> int:
+    try:
+        value = int(response.headers.get("Content-Length") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(value, 0)
+
+
+def _extract_audio_with_ffmpeg(source: Path, output: Path, audio_format: str, audio_codec: str) -> str:
+    command = [
+        str(ffmpeg_executable()),
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(source),
+        "-vn",
+        *_ffmpeg_audio_codec_args(audio_format, audio_codec),
+        str(output),
+    ]
+    try:
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as error:
+        return humanize_error(str(error))
+    if completed.returncode != 0:
+        message = (completed.stderr or completed.stdout or "FFmpeg 音频提取失败。").strip()
+        return humanize_error(message)
+    return ""
+
+
+def _ffmpeg_audio_codec_args(audio_format: str, audio_codec: str) -> list[str]:
+    if audio_format in {"auto", "m4a", "aac"} and audio_codec in {"auto", "aac"}:
+        return ["-c:a", "copy"]
+    if audio_format == "mp3" or audio_codec == "mp3":
+        return ["-c:a", "libmp3lame", "-q:a", "0"]
+    if audio_format == "opus" or audio_codec == "opus":
+        return ["-c:a", "libopus", "-b:a", "160k"]
+    if audio_format == "wav":
+        return ["-c:a", "pcm_s16le"]
+    if audio_format == "flac" or audio_codec == "flac":
+        return ["-c:a", "flac"]
+    return ["-c:a", "aac", "-b:a", "192k"]
+
+
+def _direct_base_name(info: dict[str, Any]) -> str:
+    title = str(info.get("title") or info.get("id") or "douyin").strip()
+    video_id = str(info.get("id") or "").strip()
+    base = _sanitize_filename(title)[:120].strip(" .") or "douyin"
+    if video_id and video_id not in base:
+        base = f"{base} [{video_id}]"
+    return base
+
+
+def _sanitize_filename(value: str) -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", value)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned or "douyin"
+
+
+def _unique_path(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() and not path.with_name(f"{path.name}.part").exists():
+        return path
+    stem = path.stem
+    suffix = path.suffix
+    for index in range(1, 1000):
+        candidate = path.with_name(f"{stem} ({index}){suffix}")
+        if not candidate.exists() and not candidate.with_name(f"{candidate.name}.part").exists():
+            return candidate
+    return path.with_name(f"{stem} ({int(time.time())}){suffix}")
+
+
+def _write_direct_description(info: dict[str, Any], output: Path) -> bool:
+    description = str(info.get("description") or info.get("title") or "").strip()
+    if not description:
+        return False
+    output.write_text(description + "\n", encoding="utf-8")
+    return True
+
+
+def _direct_height(item: dict[str, Any]) -> int:
+    try:
+        return int(item.get("height") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _direct_filesize(item: dict[str, Any]) -> int:
+    try:
+        return int(item.get("filesize") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _direct_format_ext(item: dict[str, Any]) -> str:
+    ext = str(item.get("ext") or "").strip().lower().lstrip(".")
+    if ext:
+        return ext
+    path = urllib.parse.urlparse(str(item.get("url") or "")).path
+    suffix = Path(path).suffix.lower().lstrip(".")
+    return suffix or "mp4"
+
+
+def _direct_video_codec(item: dict[str, Any]) -> str:
+    codec = str(item.get("vcodec") or "").lower()
+    if codec.startswith(("h264", "avc1")):
+        return "h264"
+    if codec.startswith(("h265", "hev1", "hvc1")):
+        return "h265"
+    if codec.startswith(("av1", "av01")):
+        return "av1"
+    if codec.startswith("vp9"):
+        return "vp9"
+    if codec.startswith("vp8"):
+        return "vp8"
+    return "auto"
+
+
+def _direct_audio_codec(item: dict[str, Any]) -> str:
+    codec = str(item.get("acodec") or "").lower()
+    if codec.startswith("mp4a") or "aac" in codec:
+        return "aac"
+    if "opus" in codec:
+        return "opus"
+    if "mp3" in codec:
+        return "mp3"
+    if "flac" in codec:
+        return "flac"
+    return "auto"
+
+
+def _direct_audio_format(item: dict[str, Any]) -> str:
+    ext = _direct_format_ext(item)
+    codec = _direct_audio_codec(item)
+    if ext == "mp4" and codec == "aac":
+        return "m4a"
+    return ext
+
+
+def _direct_audio_ext(audio_format: str) -> str:
+    if audio_format in {"mp3", "opus", "wav", "flac"}:
+        return audio_format
+    return "m4a"
+
+
+def _direct_quality_label(
+    item: dict[str, Any],
+    quality: str,
+    video_format: str,
+    video_codec: str,
+    audio_format: str,
+    audio_codec: str,
+) -> str:
+    height = _direct_height(item)
+    selected_quality = f"{height}p" if height else quality
+    watermark = "watermark" if item.get("watermark") else "no-watermark"
+    return f"direct/{watermark}/{selected_quality}/{video_format}/{video_codec}/{audio_format}/{audio_codec}"
+
+
+def _direct_no_watermark_score(item: dict[str, Any]) -> int:
+    return 0 if item.get("watermark") else 1
+
+
+def _format_bytes(value: float) -> str:
+    units = ["B", "KiB", "MiB", "GiB"]
+    size = float(value)
+    for unit in units:
+        if size < 1024 or unit == units[-1]:
+            return f"{size:.1f}{unit}"
+        size /= 1024
+    return f"{size:.1f}GiB"
 
 
 def _download_video(

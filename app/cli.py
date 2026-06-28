@@ -194,7 +194,7 @@ def handle_one_url(
         return
 
     print(f"开始处理：{mode}")
-    result = download_url(url, mode, download_dir, settings, progress_printer, cookie_options)
+    result = download_url(url, mode, download_dir, settings, progress_printer, cookie_options, info)
     append_history(make_history_record(url, info, mode, result))
 
     if result["status"] == "success":

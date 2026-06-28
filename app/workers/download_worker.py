@@ -84,6 +84,7 @@ class DownloadWorker(QObject):
                 task_settings,
                 self._progress_hook(task),
                 self.cookie_options,
+                task.info,
             )
             self._finish_task(task, result)
 

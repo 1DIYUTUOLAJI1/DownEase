@@ -1,4 +1,5 @@
 param(
+    [string]$Version = "1.5.2",
     [switch]$SkipBuild,
     [switch]$SkipZip
 )
@@ -11,7 +12,6 @@ $Python = Join-Path $Root ".venv\Scripts\python.exe"
 $BinDir = Join-Path $Root "bin"
 $DistDir = Join-Path $Root "dist\DownEase"
 $ReleaseDir = Join-Path $Root "release"
-$Version = "1.5.1"
 $ZipPath = Join-Path $ReleaseDir "DownEase_v$Version`_windows.zip"
 $GuideName = [string]::Join("", @([char]20351, [char]29992, [char]35828, [char]26126, [char]46, [char]116, [char]120, [char]116))
 $GuidePath = Join-Path $Root $GuideName

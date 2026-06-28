@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.douyin_parser import DouyinParseError, is_douyin_url, parse_douyin_info
 from app.core.format_analyzer import analyze_format_options
 from app.core.platform_detect import detect_platform
 from app.utils.text_utils import canonicalize_url, humanize_error
@@ -17,6 +18,13 @@ def parse_video_info(url: str, cookie_options: dict[str, Any] | None = None) -> 
     from yt_dlp import YoutubeDL
 
     normalized_url = canonicalize_url(url)
+    native_error: DouyinParseError | None = None
+    if is_douyin_url(normalized_url):
+        try:
+            return parse_douyin_info(normalized_url, cookie_options)
+        except DouyinParseError as error:
+            native_error = error
+
     options = {
         "quiet": True,
         "no_warnings": True,
@@ -32,9 +40,14 @@ def parse_video_info(url: str, cookie_options: dict[str, Any] | None = None) -> 
         with YoutubeDL(options) as ydl:
             info = ydl.extract_info(normalized_url, download=False)
     except Exception as error:
+        if native_error:
+            message = f"抖音原生解析失败：{native_error}；yt-dlp 回退失败：{humanize_error(str(error))}"
+            raise ParseError(message) from error
         raise ParseError(humanize_error(str(error))) from error
 
     if not info:
+        if native_error:
+            raise ParseError(f"抖音原生解析失败：{native_error}；yt-dlp 回退失败：没有获取到视频信息。")
         raise ParseError("解析失败：没有获取到视频信息。")
 
     subtitles = info.get("subtitles") or {}

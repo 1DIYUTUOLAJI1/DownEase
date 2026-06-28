@@ -1,6 +1,6 @@
 # DownEase
 
-DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp 和 FFmpeg 开发。当前版本为 **v1.5.1 可分享测试版**，重点从“开发机可运行”推进到“解压后可直接给朋友试用”。
+DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp 和 FFmpeg 开发。当前版本为 **v1.5.2 可分享测试版**，重点从“开发机可运行”推进到“解压后可直接给朋友试用”。
 
 ## 功能
 
@@ -9,6 +9,8 @@ DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp �
 - 支持清晰度、视频格式、视频编码、音频格式、音频编码选择。
 - 解析成功后会根据平台返回的格式刷新可选项。
 - 默认优先使用 Windows 兼容的 MP4 + H.264 + M4A + AAC。
+- 支持抖音原生解析实验路径，并在可用时直接下载无水印视频源。
+- 抖音清晰度会按远程视频实际分辨率探测结果显示，避免标称清晰度和实际文件不一致。
 - 支持图形化界面内置浏览器半自动获取 Cookie，并合并到 `cookies/merged.txt`。
 - 支持下载历史窗口、设置窗口、打开下载文件夹。
 - 支持中英文界面切换和右下角齿轮设置入口。
@@ -76,13 +78,13 @@ DownEase 当前不会自动替换正在运行的 `DownEase.exe`。应用本体�
 
 内置 Cookie 会保存在本地 `cookies/` 目录，该目录已被 `.gitignore` 忽略，不会上传到 GitHub。请不要把 Cookie 文件发给别人。
 
-抖音如果仍提示 fresh cookies，通常不是 Cookie 文件没有写入，而是当前 yt-dlp 的抖音解析路径暂时没有通过平台网页接口风控。后续计划见：
+抖音会优先使用 DownEase 原生解析实验路径；如果该路径失败，会回退到 yt-dlp。若仍提示 fresh cookies，通常不是 Cookie 文件没有写入，而是当前可用解析路径暂时没有通过平台网页接口风控。后续计划见：
 
 ```text
 docs/douyin-native-parser-todo.md
 ```
 
-## 打包 V1.5.1
+## 打包 V1.5.2
 
 使用 PowerShell：
 
@@ -98,11 +100,11 @@ cd D:\DownEase
 - 检查 `bin/ffmpeg.exe` 和 `bin/ffprobe.exe`。
 - 使用 PyInstaller onedir 模式构建 `dist/DownEase/DownEase.exe`。
 - 复制 `bin/`、`README.md`、`使用说明.txt`、`DownEase.png`。
-- 生成 `release/DownEase_v1.5.1_windows.zip`。
+- 生成 `release/DownEase_v1.5.2_windows.zip`。
 
 ## 发布包使用方式
 
-1. 解压 `DownEase_v1.5.1_windows.zip`。
+1. 解压 `DownEase_v1.5.2_windows.zip`。
 2. 双击 `DownEase.exe`。
 3. 粘贴公开视频链接。
 4. 点击解析。
@@ -117,7 +119,7 @@ cd D:\DownEase
 - 下载失败：先更新 yt-dlp，或降低清晰度，或尝试不使用 Cookie。
 - Bilibili 412：通常需要登录态 Cookie，建议使用 Firefox 或导出的 `cookies.txt`。
 - YouTube 403：可能是平台风控变化，尝试不使用 Cookie、降低清晰度或更新 yt-dlp。
-- 抖音 fresh cookies：当前 yt-dlp 抖音路径可能被风控，后续会开发抖音原生解析实验模块。
+- 抖音 fresh cookies：先尝试当前版本的抖音原生解析路径；如果仍失败，说明当前链接或平台风控暂时无法通过现有路径处理。
 - 文件无法播放：优先选择 MP4、H.264、M4A、AAC；AV1/HEVC/Opus 可能在部分 Windows 环境无法直接播放。
 
 ## 免责声明
