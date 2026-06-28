@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QThread, QUrl
+from PySide6.QtCore import QObject, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.format_analyzer import default_format_options
+from app.core.app_update import AppUpdateResult, GITHUB_RELEASES_URL, safe_check_app_update
 from app.core.cookie_manager import INTERNAL_BROWSER_USER_AGENT, cookie_platforms, merged_cookie_file, platform_label
 from app.core.dependencies import check_runtime_dependencies, missing_dependency_messages
 from app.core.task_queue import DownloadTask
@@ -58,6 +59,8 @@ class MainWindow(QMainWindow):
         self.download_thread: QThread | None = None
         self.parse_worker: ParseWorker | None = None
         self.download_worker: DownloadWorker | None = None
+        self.app_update_thread: QThread | None = None
+        self.app_update_worker: AppUpdateWorker | None = None
         self.cookie_login_dialog: QWidget | None = None
         self._format_options_applied = False
         self._option_labels: list[tuple[QLabel, str]] = []
@@ -155,6 +158,8 @@ class MainWindow(QMainWindow):
         self._load_default_mode()
         self.update_cookie_hint()
         self._log_startup()
+        if bool(self.settings.get("check_app_updates", True)):
+            QTimer.singleShot(1200, self.start_app_update_check)
 
     def _build_layout(self) -> None:
         central = QWidget()
@@ -458,6 +463,41 @@ class MainWindow(QMainWindow):
 
         if missing_dependency_messages(statuses) and not ffmpeg_executable().exists():
             self.log_panel.append_log(tr("提示：发布包 bin 目录建议保留 ffmpeg.exe、ffprobe.exe 和 yt-dlp.exe。"))
+
+    def start_app_update_check(self) -> None:
+        if self.app_update_thread and self.app_update_thread.isRunning():
+            return
+        self.app_update_thread = QThread(self)
+        self.app_update_worker = AppUpdateWorker()
+        self.app_update_worker.moveToThread(self.app_update_thread)
+        self.app_update_thread.started.connect(self.app_update_worker.run)
+        self.app_update_worker.finished.connect(self.on_app_update_check_finished)
+        self.app_update_worker.finished.connect(self.app_update_thread.quit)
+        self.app_update_worker.finished.connect(self.app_update_worker.deleteLater)
+        self.app_update_thread.finished.connect(self.app_update_thread.deleteLater)
+        self.app_update_thread.finished.connect(self._clear_app_update_thread)
+        self.app_update_thread.start()
+
+    def on_app_update_check_finished(self, result: AppUpdateResult) -> None:
+        self.log_panel.append_log(result.message)
+        if result.update_available:
+            self._show_app_update_available(result)
+
+    def _clear_app_update_thread(self) -> None:
+        self.app_update_thread = None
+        self.app_update_worker = None
+
+    def _show_app_update_available(self, result: AppUpdateResult) -> None:
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("DownEase")
+        dialog.setIcon(QMessageBox.Information)
+        dialog.setText(result.message)
+        dialog.setInformativeText(tr("发现新版本，是否打开下载页面？"))
+        open_button = dialog.addButton(tr("打开发布页"), QMessageBox.AcceptRole)
+        dialog.addButton(tr("取消"), QMessageBox.RejectRole)
+        dialog.exec()
+        if dialog.clickedButton() == open_button:
+            QDesktopServices.openUrl(QUrl(result.release_url or GITHUB_RELEASES_URL))
 
     def select_download_dir(self) -> None:
         path = QFileDialog.getExistingDirectory(self, tr("选择下载文件夹"), self.download_dir_edit.text())
@@ -765,3 +805,10 @@ class MainWindow(QMainWindow):
         return bool(self.parse_thread and self.parse_thread.isRunning()) or bool(
             self.download_thread and self.download_thread.isRunning()
         )
+
+
+class AppUpdateWorker(QObject):
+    finished = Signal(object)
+
+    def run(self) -> None:
+        self.finished.emit(safe_check_app_update(enabled=True, timeout=12))

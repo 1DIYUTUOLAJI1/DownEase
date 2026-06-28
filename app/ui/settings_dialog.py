@@ -3,9 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QThread, Signal
-from PySide6.QtGui import QCloseEvent
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QObject, QThread, QUrl, Signal
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.format_analyzer import default_format_options
+from app.core.app_update import AppUpdateResult, GITHUB_RELEASES_URL, safe_check_app_update
 from app.core.ytdlp_update import YtdlpUpdateResult, imported_ytdlp_version, prepare_ytdlp_runtime
 from app.i18n import LANGUAGE_OPTIONS, current_language, option_label, tr
 from app.utils.path_utils import app_icon_file, resolve_download_dir
@@ -40,6 +40,9 @@ class SettingsDialog(QDialog):
         self._settings = dict(settings)
         self._update_thread: QThread | None = None
         self._update_worker: YtdlpUpdateWorker | None = None
+        self._app_update_thread: QThread | None = None
+        self._app_update_worker: AppUpdateWorker | None = None
+        self._app_release_url = GITHUB_RELEASES_URL
         self.setWindowTitle(tr("设置"))
         self.resize(560, 360)
 
@@ -74,14 +77,27 @@ class SettingsDialog(QDialog):
         self.description_check = QCheckBox(tr("默认保存简介"))
         self.detailed_logs_check = QCheckBox(tr("显示详细日志"))
         self.auto_update_ytdlp_check = QCheckBox(tr("自动更新 yt-dlp"))
+        self.check_app_updates_check = QCheckBox(tr("检查 DownEase 新版本"))
         self.ytdlp_update_button = QPushButton(tr("立即检查更新"))
         self.ytdlp_update_button.clicked.connect(self.start_ytdlp_update)
         self.ytdlp_status_label = QLabel(f"{tr('当前 yt-dlp')}: {imported_ytdlp_version() or 'unknown'}")
+        self.app_update_button = QPushButton(tr("检查 DownEase 更新"))
+        self.app_update_button.clicked.connect(self.start_app_update_check)
+        self.open_release_button = QPushButton(tr("打开发布页"))
+        self.open_release_button.clicked.connect(self.open_release_page)
+        self.open_release_button.setEnabled(False)
+        self.app_update_status_label = QLabel("")
 
         ytdlp_update_row = QHBoxLayout()
         ytdlp_update_row.addWidget(self.auto_update_ytdlp_check)
         ytdlp_update_row.addWidget(self.ytdlp_update_button)
         ytdlp_update_row.addStretch(1)
+
+        app_update_row = QHBoxLayout()
+        app_update_row.addWidget(self.check_app_updates_check)
+        app_update_row.addWidget(self.app_update_button)
+        app_update_row.addWidget(self.open_release_button)
+        app_update_row.addStretch(1)
 
         self._load_current_values()
 
@@ -99,6 +115,8 @@ class SettingsDialog(QDialog):
         form.addRow("", self.detailed_logs_check)
         form.addRow("", ytdlp_update_row)
         form.addRow("", self.ytdlp_status_label)
+        form.addRow("", app_update_row)
+        form.addRow("", self.app_update_status_label)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText(tr("保存"))
@@ -144,6 +162,37 @@ class SettingsDialog(QDialog):
         self._update_thread = None
         self._update_worker = None
 
+    def start_app_update_check(self) -> None:
+        if self._app_update_thread and self._app_update_thread.isRunning():
+            return
+
+        self.app_update_button.setEnabled(False)
+        self.open_release_button.setEnabled(False)
+        self.app_update_status_label.setText(tr("正在检查 DownEase 更新..."))
+        self._app_update_thread = QThread(self)
+        self._app_update_worker = AppUpdateWorker()
+        self._app_update_worker.moveToThread(self._app_update_thread)
+        self._app_update_thread.started.connect(self._app_update_worker.run)
+        self._app_update_worker.finished.connect(self.on_app_update_check_finished)
+        self._app_update_worker.finished.connect(self._app_update_thread.quit)
+        self._app_update_worker.finished.connect(self._app_update_worker.deleteLater)
+        self._app_update_thread.finished.connect(self._app_update_thread.deleteLater)
+        self._app_update_thread.finished.connect(self._clear_app_update_thread)
+        self._app_update_thread.start()
+
+    def on_app_update_check_finished(self, result: AppUpdateResult) -> None:
+        self.app_update_button.setEnabled(True)
+        self.app_update_status_label.setText(result.message)
+        self._app_release_url = result.release_url or GITHUB_RELEASES_URL
+        self.open_release_button.setEnabled(bool(result.update_available))
+
+    def _clear_app_update_thread(self) -> None:
+        self._app_update_thread = None
+        self._app_update_worker = None
+
+    def open_release_page(self) -> None:
+        QDesktopServices.openUrl(QUrl(self._app_release_url or GITHUB_RELEASES_URL))
+
     def result_settings(self) -> dict[str, Any]:
         settings = dict(self._settings)
         settings.update(
@@ -160,6 +209,7 @@ class SettingsDialog(QDialog):
                 "save_description": self.description_check.isChecked(),
                 "show_detailed_logs": self.detailed_logs_check.isChecked(),
                 "auto_update_ytdlp": self.auto_update_ytdlp_check.isChecked(),
+                "check_app_updates": self.check_app_updates_check.isChecked(),
             }
         )
         return settings
@@ -176,10 +226,13 @@ class SettingsDialog(QDialog):
         self.description_check.setChecked(bool(self._settings.get("save_description", True)))
         self.detailed_logs_check.setChecked(bool(self._settings.get("show_detailed_logs", True)))
         self.auto_update_ytdlp_check.setChecked(bool(self._settings.get("auto_update_ytdlp", True)))
+        self.check_app_updates_check.setChecked(bool(self._settings.get("check_app_updates", True)))
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self._update_thread and self._update_thread.isRunning():
-            QMessageBox.information(self, "DownEase", tr("手动更新进行中，请稍候。"))
+        ytdlp_running = self._update_thread and self._update_thread.isRunning()
+        app_update_running = self._app_update_thread and self._app_update_thread.isRunning()
+        if ytdlp_running or app_update_running:
+            QMessageBox.information(self, "DownEase", tr("检查更新进行中，请稍候。"))
             event.ignore()
             return
         super().closeEvent(event)
@@ -190,6 +243,13 @@ class YtdlpUpdateWorker(QObject):
 
     def run(self) -> None:
         self.finished.emit(prepare_ytdlp_runtime(auto_update=True, timeout=20))
+
+
+class AppUpdateWorker(QObject):
+    finished = Signal(object)
+
+    def run(self) -> None:
+        self.finished.emit(safe_check_app_update(enabled=True, timeout=12))
 
 
 def _combo_from_options(options: list[dict[str, str]], group: str) -> QComboBox:

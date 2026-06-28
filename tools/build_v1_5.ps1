@@ -123,6 +123,7 @@ $DefaultSettings = @{
     default_cookie_profile = ""
     language = "zh_CN"
     auto_update_ytdlp = $true
+    check_app_updates = $true
     save_subtitle = $true
     save_description = $true
     show_detailed_logs = $true

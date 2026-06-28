@@ -1,9 +1,19 @@
 {
-  "download_dir": "D:\\DownEase-Downlad",
+  "download_dir": "downloads",
   "default_mode": "video",
   "default_quality": "best",
+  "default_video_codec": "h264",
+  "default_audio_codec": "aac",
   "default_video_format": "mp4",
   "default_audio_format": "m4a",
+  "default_cookie_mode": "none",
+  "default_cookie_platform": "douyin",
+  "default_cookie_file": "",
+  "default_cookie_profile": "",
+  "language": "zh_CN",
+  "auto_update_ytdlp": true,
+  "check_app_updates": true,
   "save_subtitle": true,
-  "save_description": true
+  "save_description": true,
+  "show_detailed_logs": true
 }

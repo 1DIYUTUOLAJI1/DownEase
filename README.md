@@ -13,6 +13,7 @@ DownEase 是一个本地视频下载工具，基于 Python、PySide6、yt-dlp �
 - 支持下载历史窗口、设置窗口、打开下载文件夹。
 - 支持中英文界面切换和右下角齿轮设置入口。
 - 支持运行日志 `logs/app.log`，便于排查朋友电脑上的问题。
+- 支持检查 DownEase 应用新版本，并打开 GitHub Release 下载页面。
 - 支持启动时自动检查并更新 yt-dlp，以适配视频网站规则变化。
 - 支持程序目录不可写时自动改用 `%LOCALAPPDATA%\DownEase` 保存配置、历史、日志、Cookie 和下载目录。
 
@@ -57,6 +58,12 @@ DownEase 默认在启动时联网检查 yt-dlp 最新版本。如果本地版本
 如果程序目录可写，也会尝试同步更新 `bin/yt-dlp.exe`。该 exe 主要用于发布包维护；DownEase 的解析和下载核心使用的是 Python 模块版本。
 
 如需关闭自动检查，可在设置中取消勾选“自动更新 yt-dlp”。
+
+## DownEase 更新
+
+DownEase 默认在启动后检查 GitHub Releases 是否有新版本。如果发现新版，会提示用户打开下载页面。
+
+DownEase 当前不会自动替换正在运行的 `DownEase.exe`。应用本体更新仍需要用户下载新版压缩包并解压使用，这样更稳定，也更少触发杀毒软件误报。
 
 ## Cookie
 
